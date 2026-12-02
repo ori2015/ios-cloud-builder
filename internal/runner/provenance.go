@@ -47,6 +47,9 @@ type ProvenanceManifest struct {
 	// ICloudServices holds allowlisted iCloud services the project requested.
 	// The signing job substitutes them for the profile's "*" template value.
 	ICloudServices []string `json:"icloud_services,omitempty"`
+	// CarPlay holds the CarPlay entitlement keys the project declared. The
+	// signing job removes the profile's other CarPlay keys; it never adds one.
+	CarPlay []string `json:"carplay,omitempty"`
 }
 
 type ProvenanceExpectation struct {
@@ -156,6 +159,7 @@ func trustedPackageWithPackager(ctx context.Context, options *TrustedPackageOpti
 		return err
 	}
 	manifest.ICloudServices = entitlementsRequest.ICloudServices
+	manifest.CarPlay = entitlementsRequest.CarPlay
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		return errors.New("create provenance manifest")
@@ -248,6 +252,9 @@ func ValidateProvenanceArtifact(dir string, expected ProvenanceExpectation) (*Pr
 		return nil, err
 	}
 	if err := validateICloudServices(manifest.ICloudServices); err != nil {
+		return nil, err
+	}
+	if err := validateCarPlayKeys(manifest.CarPlay); err != nil {
 		return nil, err
 	}
 	digest, err := hashRegularFile(filepath.Join(dir, trustedIPAFile), maxDeployIPABytes+1024*1024)
