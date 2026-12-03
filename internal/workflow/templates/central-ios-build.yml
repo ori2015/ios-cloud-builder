@@ -27,17 +27,26 @@ on:
           - screenshots
           - testflight
           - adhoc
+      xcode:
+        description: Build-job Xcode. 26.6 runs on macos-26 (default, production); 27.2 runs on the xcode-27 image (iOS 27.2 SDK). Signing jobs are unchanged.
+        required: false
+        default: '26.6'
+        type: choice
+        options:
+          - '26.6'
+          - '27.2'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-26
+    # Only the unsigned build job follows the Xcode choice; the choice input limits it to these two images.
+    runs-on: ${{ inputs.xcode == '27.2' && 'xcode-27' || 'macos-26' }}
     # Screenshot runs build, boot a simulator and drive the app (the runner bounds the flow itself).
     timeout-minutes: ${{ inputs.operation == 'screenshots' && 90 || 45 }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.xcode == '27.2' && '/Applications/Xcode_27.2.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
 
     steps:
       - name: Checkout trusted public builder

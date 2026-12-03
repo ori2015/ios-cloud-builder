@@ -259,3 +259,41 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 		}
 	}
 }
+
+// The xcode choice may move only the unsigned build job; every signing job stays on its fixed image.
+func TestCentralWorkflowXcodeChoiceIsBounded(t *testing.T) {
+	data, err := os.ReadFile("../../.github/workflows/ios-build.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	for _, required := range []string{
+		"      xcode:\n", "        type: choice\n", "          - '26.6'\n", "          - '27.2'\n", "        default: '26.6'\n",
+		"runs-on: ${{ inputs.xcode == '27.2' && 'xcode-27' || 'macos-26' }}",
+	} {
+		if !strings.Contains(text, required) {
+			t.Errorf("workflow missing %q", required)
+		}
+	}
+	if n := strings.Count(text, "inputs.xcode"); n != 2 {
+		t.Errorf("inputs.xcode used %d times, want 2 (build job runs-on and DEVELOPER_DIR only)", n)
+	}
+	for _, job := range []string{"  sign-adhoc:", "  sign-and-deploy:", "  trusted-package:"} {
+		i := strings.Index(text, job)
+		if i < 0 {
+			t.Fatalf("missing job %s", job)
+		}
+		block := text[i+len(job):]
+		if strings.Contains(firstLines(block, 4), "inputs.xcode") {
+			t.Errorf("%s runs-on depends on inputs.xcode", job)
+		}
+	}
+}
+
+func firstLines(s string, n int) string {
+	parts := strings.SplitN(s, "\n", n+1)
+	if len(parts) > n {
+		parts = parts[:n]
+	}
+	return strings.Join(parts, "\n")
+}
