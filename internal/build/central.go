@@ -327,8 +327,29 @@ func centralIdentity(cfg *config.Config) (*age.X25519Identity, error) {
 }
 
 // centralDispatchInputsFor adds the unsigned simulator-test operation on top of the signed/unsigned build ones.
+// CentralXcodeVersions are the build-job Xcode choices the central workflow accepts (its `xcode` choice input).
+// 26.6 is the workflow default (macos-26); 27.2 runs the build job on the xcode-27 image (iOS 27.2 SDK).
+var CentralXcodeVersions = []string{"26.6", "27.2"}
+
+// ValidCentralXcode reports whether v is empty (workflow default) or one of CentralXcodeVersions.
+func ValidCentralXcode(v string) bool {
+	if v == "" {
+		return true
+	}
+	for _, allowed := range CentralXcodeVersions {
+		if v == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 func centralDispatchInputsFor(cfg *config.Config, buildID string, opts BuildOptions) map[string]string {
 	inputs := centralDispatchInputs(cfg, buildID, opts.TestFlight, opts.AdHoc)
+	// Sent only when chosen, so a builder whose workflow predates the input keeps accepting dispatches.
+	if opts.Xcode != "" {
+		inputs["xcode"] = opts.Xcode
+	}
 	if opts.RunTests && !opts.TestFlight && !opts.AdHoc {
 		inputs["operation"] = "test"
 	}

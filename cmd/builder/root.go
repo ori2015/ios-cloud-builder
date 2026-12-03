@@ -664,6 +664,7 @@ func init() {
 	iosBuildCmd.Flags().Bool("testflight", false, "Sign and upload through the protected central Environment")
 	iosBuildCmd.Flags().Bool("adhoc", false, "Sign for ad hoc installation on registered devices and return the signed IPA")
 	iosBuildCmd.Flags().StringP("remote", "r", "origin", "Git remote to push the working-tree snapshot to")
+	iosBuildCmd.Flags().String("xcode", "", "Central build-job Xcode: 26.6 (default) or 27.2 (iOS 27.2 SDK on the xcode-27 image)")
 	iosCmd.AddCommand(iosBuildCmd)
 	iosTestCmd.Flags().StringP("output", "o", "dist", "Output directory for the decrypted test log")
 	iosTestCmd.Flags().Duration("timeout", 40*time.Minute, "Test timeout")
@@ -701,10 +702,13 @@ func runIOSBuild(cmd *cobra.Command, args []string) error {
 	testFlight, _ := cmd.Flags().GetBool("testflight")
 	adHoc, _ := cmd.Flags().GetBool("adhoc")
 	remote, _ := cmd.Flags().GetString("remote")
+	xcode, _ := cmd.Flags().GetString("xcode")
 	for _, conflict := range []struct {
 		when    bool
 		message string
 	}{
+		{!build.ValidCentralXcode(xcode), fmt.Sprintf("--xcode must be one of %s", strings.Join(build.CentralXcodeVersions, ", "))},
+		{xcode != "" && !cfg.IsCentral(), "--xcode requires backend=central"},
 		{unsigned && testFlight, "--unsigned and --testflight cannot be used together"},
 		{unsigned && adHoc, "--unsigned and --adhoc cannot be used together"},
 		{testFlight && adHoc, "--testflight and --adhoc cannot be used together"},
@@ -730,6 +734,7 @@ func runIOSBuild(cmd *cobra.Command, args []string) error {
 		TestFlight: testFlight,
 		AdHoc:      adHoc,
 		Remote:     remote,
+		Xcode:      xcode,
 	})
 }
 

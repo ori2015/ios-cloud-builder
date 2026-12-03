@@ -268,3 +268,24 @@ func TestCentralDispatchInputsForSimulatorTests(t *testing.T) {
 		t.Fatalf("operation = %q, want build", got["operation"])
 	}
 }
+
+func TestCentralDispatchXcodeInput(t *testing.T) {
+	cfg := &config.Config{ProjectID: "p_test", Security: config.SecurityConfig{Recipient: "age1x"}}
+	if got := centralDispatchInputsFor(cfg, "id", BuildOptions{AdHoc: true}); got["xcode"] != "" {
+		t.Fatalf("xcode input sent without --xcode: %#v", got)
+	}
+	got := centralDispatchInputsFor(cfg, "id", BuildOptions{AdHoc: true, Xcode: "27.2"})
+	if got["xcode"] != "27.2" || got["operation"] != "adhoc" {
+		t.Fatalf("xcode/operation not dispatched: %#v", got)
+	}
+	for _, v := range []string{"", "26.6", "27.2"} {
+		if !ValidCentralXcode(v) {
+			t.Errorf("ValidCentralXcode(%q) = false", v)
+		}
+	}
+	for _, v := range []string{"27", "26.5", "latest", "27.2; rm", "xcode-27"} {
+		if ValidCentralXcode(v) {
+			t.Errorf("ValidCentralXcode(%q) = true", v)
+		}
+	}
+}

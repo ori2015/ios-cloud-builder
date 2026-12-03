@@ -103,6 +103,8 @@ type BuildOptions struct {
 	// and saves the decrypted PNGs to OutputDir/screenshots.
 	Screenshots bool
 	Remote      string // Git remote to push the working-tree snapshot to
+	// Xcode selects the central build-job Xcode ("" = workflow default 26.6). See CentralXcodeVersions.
+	Xcode string
 }
 
 // BuildResult contains the result of a build
