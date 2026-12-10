@@ -247,6 +247,28 @@ iOS Simulator and runs `xcodebuild test`. Nothing is signed, no IPA is produced,
 The deployment target is lowered to the simulator runtime for this run only, so projects targeting a newer OS than the runner's
 Xcode can still execute their tests.
 
+## Build a native macOS application
+
+`builder macos build` (central backend) builds a native macOS application, which
+has no iOS project for the fixed pipeline: it runs the project's own build
+script on the central macOS runner and returns the one file the script produces.
+Describe both in `builder.json` before registering:
+
+```json
+"macos": { "buildScript": "scripts/build.sh", "artifact": "dist/MyApp.zip" }
+```
+
+(`builder central setup --macos-build-script ... --macos-artifact ...` writes the
+same section.) `central register` pins both paths in the protected registry; the
+`macos` operation runs only for a project registered with them, and the iOS
+operations refuse such a project. The script runs with `bash` from the snapshot
+root, under the same scrubbed environment and isolated `HOME` as an iOS build,
+with a 40-minute limit. Its output goes only to the encrypted log. The artifact
+must be a non-empty regular file inside the checkout (symlinks are resolved and
+must stay inside); it is encrypted to the caller and saved, decrypted, as
+`dist/<artifact file name>`. The central builder signs nothing: whatever
+signature the script applies (for example ad hoc) is what the application has.
+
 ## Add a private application
 
 From each authorized private application:

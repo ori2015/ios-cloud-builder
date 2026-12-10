@@ -43,6 +43,10 @@ const (
 	// OperationScreenshots builds for the iOS Simulator and runs the project's
 	// Maestro screenshot flow. It is unsigned and returns the PNGs encrypted.
 	OperationScreenshots = "screenshots"
+	// OperationMacOS builds a registered native macOS application by running
+	// its registered build script, and returns the one file it produces,
+	// encrypted to the caller. It is unsigned and needs no Apple credentials.
+	OperationMacOS = "macos"
 )
 
 var (
@@ -71,7 +75,7 @@ func (in *Inputs) Validate() error {
 	if err != nil || recipient.String() != in.ArtifactRecipient {
 		return fmt.Errorf("invalid artifact_recipient")
 	}
-	if in.Operation != OperationBuild && in.Operation != OperationTest && in.Operation != OperationScreenshots && in.Operation != OperationTestFlight && in.Operation != OperationAdHoc {
+	if in.Operation != OperationBuild && in.Operation != OperationTest && in.Operation != OperationScreenshots && in.Operation != OperationTestFlight && in.Operation != OperationAdHoc && in.Operation != OperationMacOS {
 		return fmt.Errorf("invalid operation")
 	}
 	return nil
@@ -105,6 +109,12 @@ func ResolveProject(in *Inputs, registryJSON, outputPath string, commands io.Wri
 		return fmt.Errorf("open GitHub output")
 	}
 	defer output.Close()
+	if project.IsMacOS() != (in.Operation == OperationMacOS) {
+		if project.IsMacOS() {
+			return fmt.Errorf("this project is registered as a macOS application; use the macos operation")
+		}
+		return fmt.Errorf("the macos operation requires a project registered with a macOS build script")
+	}
 	configuration := project.Configuration
 	signed := in.Operation == OperationTestFlight || in.Operation == OperationAdHoc
 	if signed || in.Operation == OperationScreenshots {
@@ -122,8 +132,9 @@ func ResolveProject(in *Inputs, registryJSON, outputPath string, commands io.Wri
 		"source_owner": project.Owner, "source_repo": project.Repo, "snapshot_ref": snapshotRef,
 		"app_path": project.AppPath, "ios_path": project.IOSPath, "scheme": project.Scheme, "configuration": configuration,
 		"framework_hint": project.FrameworkHint, "bundle_id": project.BundleID,
+		"macos_build_script": project.MacOSBuildScript, "macos_artifact": project.MacOSArtifact,
 	}
-	for _, name := range []string{"source_owner", "source_repo", "snapshot_ref", "app_path", "ios_path", "scheme", "configuration", "framework_hint", "bundle_id"} {
+	for _, name := range []string{"source_owner", "source_repo", "snapshot_ref", "app_path", "ios_path", "scheme", "configuration", "framework_hint", "bundle_id", "macos_build_script", "macos_artifact"} {
 		if _, err := fmt.Fprintf(output, "%s=%s\n", name, values[name]); err != nil {
 			return fmt.Errorf("write trusted project outputs")
 		}

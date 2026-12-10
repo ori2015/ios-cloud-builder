@@ -61,7 +61,17 @@ type Project struct {
 	Configuration     string `json:"configuration"`
 	FrameworkHint     string `json:"framework_hint"`
 	SnapshotNamespace string `json:"snapshot_namespace"`
+	// MacOSBuildScript marks a native macOS application, which has no iOS
+	// project to build: the macos operation runs this repository-relative
+	// script on the central macOS runner instead, and returns the single file
+	// it leaves at MacOSArtifact. iOS operations refuse such a project, and the
+	// macos operation refuses every other one.
+	MacOSBuildScript string `json:"macos_build_script,omitempty"`
+	MacOSArtifact    string `json:"macos_artifact,omitempty"`
 }
+
+// IsMacOS reports whether the project is a native macOS application.
+func (p *Project) IsMacOS() bool { return p.MacOSBuildScript != "" }
 
 func New() *Registry { return &Registry{Version: SchemaVersion, Projects: make(map[string]Project)} }
 
@@ -151,7 +161,23 @@ func (p *Project) Validate() error {
 	if !SnapshotNamespacePattern.MatchString(p.SnapshotNamespace) {
 		return errors.New("invalid snapshot namespace")
 	}
+	if (p.MacOSBuildScript == "") != (p.MacOSArtifact == "") {
+		return errors.New("a macOS project needs both a build script and an artifact")
+	}
+	if p.IsMacOS() && (!validFilePath(p.MacOSBuildScript) || !validFilePath(p.MacOSArtifact)) {
+		return errors.New("invalid macOS build script or artifact path")
+	}
 	return nil
+}
+
+// validFilePath accepts a clean relative path naming a file inside the
+// checkout, outside its Git metadata.
+func validFilePath(value string) bool {
+	if value == "" || value == "." || len(value) > 256 || !validRelativePath(value) {
+		return false
+	}
+	first, _, _ := strings.Cut(value, "/")
+	return !strings.EqualFold(first, ".git")
 }
 
 // validRelativePath accepts an empty value (meaning ".") or a clean path that
@@ -228,7 +254,8 @@ func MaskValues(project *Project, snapshotRef string) []string {
 	for _, value := range repositoryValues {
 		values = append(values, strings.ToLower(value))
 	}
-	values = append(values, project.SnapshotNamespace, snapshotRef, project.AppPath, project.IOSPath, project.Scheme, project.BundleID)
+	values = append(values, project.SnapshotNamespace, snapshotRef, project.AppPath, project.IOSPath, project.Scheme, project.BundleID,
+		project.MacOSBuildScript, project.MacOSArtifact)
 	seen := make(map[string]bool)
 	filtered := values[:0]
 	for _, value := range values {
