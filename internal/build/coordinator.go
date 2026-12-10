@@ -102,14 +102,20 @@ type BuildOptions struct {
 	// Screenshots runs the project's Maestro flow on an iPhone simulator (central backend)
 	// and saves the decrypted PNGs to OutputDir/screenshots.
 	Screenshots bool
-	Remote      string // Git remote to push the working-tree snapshot to
+	// MacOS builds the native macOS application builder.json's macos section
+	// describes (central backend) and saves the file its build script produces
+	// to OutputDir.
+	MacOS  bool
+	Remote string // Git remote to push the working-tree snapshot to
 }
 
 // BuildResult contains the result of a build
 type BuildResult struct {
 	BuildID string
 	IPAPath string
-	LogPath string
+	// ArtifactPath is the decrypted file a macOS build returned.
+	ArtifactPath string
+	LogPath      string
 	// ScreenshotPaths lists the PNGs saved by a screenshots run.
 	ScreenshotPaths []string
 	Duration        time.Duration

@@ -865,7 +865,12 @@ func runBuild(ctx context.Context, cfg *config.Config, opts build.BuildOptions) 
 		return err
 	}
 
-	if opts.Screenshots {
+	if opts.MacOS {
+		fmt.Printf("Artifact: %s\n", result.ArtifactPath)
+		if result.LogPath != "" {
+			fmt.Printf("Log: %s\n", result.LogPath)
+		}
+	} else if opts.Screenshots {
 		fmt.Printf("Screenshots (%d):\n", len(result.ScreenshotPaths))
 		for _, path := range result.ScreenshotPaths {
 			fmt.Printf("  %s\n", path)

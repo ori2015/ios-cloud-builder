@@ -63,6 +63,12 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 	if err := c.config.Validate(); err != nil {
 		return result, err
 	}
+	if opts.MacOS != c.config.IsMacOS() {
+		if opts.MacOS {
+			return result, errors.New("builder.json has no macos section; add macos.buildScript and macos.artifact, then run `builder central register`")
+		}
+		return result, errors.New("builder.json describes a macOS application; use `builder macos build`")
+	}
 	identity, err := centralIdentity(c.config)
 	if err != nil {
 		return result, err
@@ -198,6 +204,8 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 			kind = "simulator tests"
 		case opts.Screenshots:
 			kind = "simulator screenshots"
+		case opts.MacOS:
+			kind = "macOS build"
 		}
 		return result, fmt.Errorf("%s failed with conclusion %s; decrypted diagnostics: %s", kind, run.Conclusion, logPath)
 	}
@@ -244,6 +252,9 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 		c.progress.Finish()
 		return result, nil
 	}
+	if opts.MacOS {
+		return c.saveMacOSArtifact(identity, contents, opts, result, started)
+	}
 	plaintextIPA, err := decryptBounded(identity, contents.ipa, maxIPACiphertextSize)
 	if err != nil {
 		return result, fmt.Errorf("decrypt IPA: %w", err)
@@ -265,6 +276,28 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 		c.progress.Complete(PhaseBuilding, "Build completed successfully")
 	}
 	c.progress.Complete(PhaseDownloading, fmt.Sprintf("IPA decrypted (%.2f MB)", float64(result.IPASize)/(1024*1024)))
+	c.progress.Finish()
+	return result, nil
+}
+
+// saveMacOSArtifact decrypts the file a macOS build script produced (sent in
+// the App.ipa.age slot) and saves it under its own name in OutputDir.
+func (c *Coordinator) saveMacOSArtifact(identity age.Identity, contents *encryptedArtifact, opts BuildOptions, result *BuildResult, started time.Time) (*BuildResult, error) {
+	plaintext, err := decryptBounded(identity, contents.ipa, maxIPACiphertextSize)
+	if err != nil {
+		return result, fmt.Errorf("decrypt macOS build artifact: %w", err)
+	}
+	artifactPath := filepath.Join(opts.OutputDir, path.Base(c.config.MacOS.Artifact))
+	if err := atomicWritePrivate(artifactPath, plaintext); err != nil {
+		return result, fmt.Errorf("save decrypted macOS build artifact: %w", err)
+	}
+	if logPath, logErr := decryptLogToFile(identity, contents.log, opts.OutputDir, result.BuildID); logErr == nil {
+		result.LogPath = logPath
+	}
+	result.ArtifactPath = artifactPath
+	result.Duration = time.Since(started)
+	c.progress.Complete(PhaseBuilding, "macOS build completed")
+	c.progress.Complete(PhaseDownloading, fmt.Sprintf("Artifact decrypted (%.2f MB)", float64(len(plaintext))/(1024*1024)))
 	c.progress.Finish()
 	return result, nil
 }
@@ -334,6 +367,9 @@ func centralDispatchInputsFor(cfg *config.Config, buildID string, opts BuildOpti
 	}
 	if opts.Screenshots && !opts.TestFlight && !opts.AdHoc && !opts.RunTests {
 		inputs["operation"] = "screenshots"
+	}
+	if opts.MacOS {
+		inputs["operation"] = "macos"
 	}
 	return inputs
 }

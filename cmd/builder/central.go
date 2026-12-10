@@ -54,6 +54,8 @@ func init() {
 	centralSetupCmd.Flags().String("configuration", "Debug", "Build configuration: Debug or Release")
 	centralSetupCmd.Flags().String("project-id", "", "Existing opaque project ID (normally generated automatically)")
 	centralSetupCmd.Flags().String("snapshot-namespace", "", "Existing private snapshot namespace (normally generated automatically)")
+	centralSetupCmd.Flags().String("macos-build-script", "", "Native macOS application: script that builds it, relative to the repository root")
+	centralSetupCmd.Flags().String("macos-artifact", "", "Native macOS application: the file its build script produces, relative to the repository root")
 	centralRegisterCmd.Flags().String("registry-file", "", "Mode-0600 local registry backup path")
 	centralRegisterCmd.Flags().String("bundle-id", "", "Application identity this project may be signed as (default: read from the project)")
 	centralDoctorCmd.Flags().StringP("remote", "r", "origin", "Private source git remote")
@@ -82,8 +84,11 @@ func runCentralSetup(cmd *cobra.Command, _ []string) error {
 	}
 	iosPath, _ := cmd.Flags().GetString("ios-path")
 	appPath, _ := cmd.Flags().GetString("app-path")
+	macOSScript, _ := cmd.Flags().GetString("macos-build-script")
+	macOSArtifact, _ := cmd.Flags().GetString("macos-artifact")
 	var detected *projectdetect.Layout
-	if iosPath == "" || appPath == "" {
+	// A native macOS application has no iOS project to detect.
+	if macOSScript == "" && (iosPath == "" || appPath == "") {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
@@ -137,6 +142,7 @@ func runCentralSetup(cmd *cobra.Command, _ []string) error {
 		Security:          config.SecurityConfig{Recipient: recipient},
 		IOS:               config.IOSConfig{Path: iosPath, AppPath: appPath, Scheme: scheme, Configuration: configuration},
 		ReactNative:       config.ReactNativeConfig{Expo: isExpoProject()},
+		MacOS:             config.MacOSConfig{BuildScript: macOSScript, Artifact: macOSArtifact},
 	}
 	if isFlutterProject() {
 		cfg.Flutter.Version = getLocalFlutterVersion()
@@ -238,6 +244,7 @@ func runCentralRegister(cmd *cobra.Command, _ []string) error {
 		Owner: cfg.GitHub.Owner, Repo: cfg.GitHub.Repo, BundleID: bundleID, AppPath: facts.AppPath, IOSPath: iosPath,
 		Scheme: cfg.IOS.Scheme, Configuration: configuration, FrameworkHint: facts.Framework,
 		SnapshotNamespace: cfg.SnapshotNamespace,
+		MacOSBuildScript:  cfg.MacOS.BuildScript, MacOSArtifact: cfg.MacOS.Artifact,
 	}
 	if err := value.Put(cfg.ProjectID, &project); err != nil {
 		return err

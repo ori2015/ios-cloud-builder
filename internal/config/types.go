@@ -48,7 +48,22 @@ type Config struct {
 	ReactNative       ReactNativeConfig `json:"reactNative,omitempty"`
 	KMP               KMPConfig         `json:"kmp,omitempty"`
 	MobAI             MobAIConfig       `json:"mobai,omitempty"`
+	MacOS             MacOSConfig       `json:"macos,omitzero"`
 }
+
+// MacOSConfig describes a native macOS application, which `builder macos
+// build` builds on the central macOS runner. Both paths are relative to the
+// repository root.
+type MacOSConfig struct {
+	// BuildScript is run with bash from the repository root, e.g. "scripts/build.sh".
+	BuildScript string `json:"buildScript,omitempty"`
+	// Artifact is the single file the script leaves behind and the build
+	// returns, e.g. "dist/App.zip".
+	Artifact string `json:"artifact,omitempty"`
+}
+
+// IsMacOS reports whether builder.json describes a native macOS application.
+func (c *Config) IsMacOS() bool { return c.MacOS.BuildScript != "" }
 
 // FlutterConfig holds Flutter-specific settings
 type FlutterConfig struct {
@@ -200,7 +215,26 @@ func (c *Config) Validate() error {
 	if c.IOS.Configuration != "" && c.IOS.Configuration != "Debug" && c.IOS.Configuration != "Release" {
 		return &ValidationError{Field: "ios.configuration", Message: "must be Debug or Release"}
 	}
+	if (c.MacOS.BuildScript == "") != (c.MacOS.Artifact == "") {
+		return &ValidationError{Field: "macos", Message: "buildScript and artifact go together"}
+	}
+	if c.IsMacOS() {
+		if !validMacOSFile(c.MacOS.BuildScript) {
+			return &ValidationError{Field: "macos.buildScript", Message: "must be a clean relative file path outside .git"}
+		}
+		if !validMacOSFile(c.MacOS.Artifact) {
+			return &ValidationError{Field: "macos.artifact", Message: "must be a clean relative file path outside .git"}
+		}
+	}
 	return nil
+}
+
+func validMacOSFile(value string) bool {
+	if value == "" || value == "." || len(value) > 256 || !validIOSPath(value) {
+		return false
+	}
+	first, _, _ := strings.Cut(value, "/")
+	return !strings.EqualFold(first, ".git")
 }
 
 func validOwner(value string) bool {

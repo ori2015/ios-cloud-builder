@@ -268,3 +268,33 @@ func TestCentralDispatchInputsForSimulatorTests(t *testing.T) {
 		t.Fatalf("operation = %q, want build", got["operation"])
 	}
 }
+
+func TestCentralDispatchInputsForMacOS(t *testing.T) {
+	cfg := &config.Config{ProjectID: "p_0123456789abcdef0123456789abcdef", Security: config.SecurityConfig{Recipient: "age1x"}}
+	if got := centralDispatchInputsFor(cfg, "id", BuildOptions{MacOS: true}); got["operation"] != "macos" {
+		t.Fatalf("operation = %q, want macos", got["operation"])
+	}
+}
+
+func TestCentralBuildRefusesMismatchedPlatform(t *testing.T) {
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		Project: "App", ProjectID: "p_0123456789abcdef0123456789abcdef",
+		SnapshotNamespace: "11111111111111111111111111111111", Platform: "ios", Backend: config.BackendCentral,
+		GitHub:   config.GitHubConfig{Owner: "source", Repo: "private"},
+		Builder:  config.BuilderConfig{Owner: "builder", Repo: "public", Workflow: config.DefaultWorkflow},
+		Security: config.SecurityConfig{Recipient: identity.Recipient().String()},
+	}
+	coordinator := &Coordinator{config: cfg, progress: NewProgress(io.Discard)}
+	// An iOS project asked for a macOS build, before anything is snapshotted.
+	if _, err := coordinator.buildCentral(context.Background(), BuildOptions{MacOS: true}); err == nil || !strings.Contains(err.Error(), "no macos section") {
+		t.Fatalf("err = %v, want the missing macos section", err)
+	}
+	cfg.MacOS = config.MacOSConfig{BuildScript: "scripts/build.sh", Artifact: "dist/App.zip"}
+	if _, err := coordinator.buildCentral(context.Background(), BuildOptions{}); err == nil || !strings.Contains(err.Error(), "builder macos build") {
+		t.Fatalf("err = %v, want a pointer to builder macos build", err)
+	}
+}

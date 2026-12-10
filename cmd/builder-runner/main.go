@@ -43,6 +43,8 @@ func run(args []string) error {
 		return restoreSnapshot(args[1:])
 	case "execute":
 		return execute(args[1:])
+	case "execute-macos":
+		return executeMacOS(args[1:])
 	case "trusted-package":
 		return trustedPackage(args[1:])
 	case "verify-provenance":
@@ -377,6 +379,34 @@ func execute(args []string) error {
 	}
 	fmt.Println("Building iOS application; detailed output is private")
 	if err := runner.ExecuteSecureWithTransport(context.Background(), &options, recipient, ipaRecipient, outputDir, projectIntermediate); err != nil {
+		if err == runner.ErrBuildFailed {
+			return runner.ErrBuildFailed
+		}
+		return fmt.Errorf("secure build artifact preparation failed")
+	}
+	fmt.Println("Build succeeded; encrypted artifacts are ready")
+	return nil
+}
+
+// executeMacOS runs a registered macOS application's build script. Only the
+// fixed lines below reach the public job log; the script's output goes to the
+// private log, encrypted to the caller with the file the script produced.
+func executeMacOS(args []string) error {
+	flags := newFlags("execute-macos")
+	options := runner.MacOSBuildOptions{Timeout: runner.MaxMacOSBuildTimeout}
+	var recipient, outputDir string
+	flags.StringVar(&options.SourceRoot, "source", "", "")
+	flags.StringVar(&options.Script, "script", "", "")
+	flags.StringVar(&options.Artifact, "artifact", "", "")
+	flags.StringVar(&options.LogPath, "log", "", "")
+	flags.StringVar(&options.ArtifactPath, "ipa", "", "")
+	flags.StringVar(&recipient, "recipient", "", "")
+	flags.StringVar(&outputDir, "output", "", "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return fmt.Errorf("invalid secure macOS build arguments")
+	}
+	fmt.Println("Building macOS application; detailed output is private")
+	if err := runner.ExecuteMacOSBuildSecure(context.Background(), &options, recipient, outputDir); err != nil {
 		if err == runner.ErrBuildFailed {
 			return runner.ErrBuildFailed
 		}

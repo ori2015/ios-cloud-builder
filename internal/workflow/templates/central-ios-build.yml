@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       operation:
-        description: Unsigned local build, protected TestFlight deployment, or signed ad hoc IPA
+        description: Unsigned local build, protected TestFlight deployment, signed ad hoc IPA, or native macOS build
         required: true
         default: build
         type: choice
@@ -27,6 +27,7 @@ on:
           - screenshots
           - testflight
           - adhoc
+          - macos
 
 permissions:
   contents: read
@@ -115,6 +116,8 @@ jobs:
 
       - name: Detect supported iOS framework
         id: detect
+        # A native macOS application has no iOS project; its registered script builds it.
+        if: inputs.operation != 'macos'
         env:
           FRAMEWORK_HINT: ${{ steps.project.outputs.framework_hint }}
           APP_PATH: ${{ steps.project.outputs.app_path }}
@@ -203,12 +206,24 @@ jobs:
           CONFIGURATION: ${{ steps.project.outputs.configuration }}
           BUNDLE_ID: ${{ steps.project.outputs.bundle_id }}
           FRAMEWORK: ${{ steps.detect.outputs.framework }}
+          MACOS_BUILD_SCRIPT: ${{ steps.project.outputs.macos_build_script }}
+          MACOS_ARTIFACT: ${{ steps.project.outputs.macos_artifact }}
           ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
           IPA_RECIPIENT: ${{ (inputs.operation == 'testflight' || inputs.operation == 'adhoc') && vars.PACKAGING_RECIPIENT || inputs.artifact_recipient }}
           OPERATION: ${{ inputs.operation }}
           CODE_SIGNING_ALLOWED: 'NO'
           CODE_SIGNING_REQUIRED: 'NO'
         run: |
+          if [ "$OPERATION" = "macos" ]; then
+            exec "$RUNNER_TEMP/builder-runner" execute-macos \
+              --source "$GITHUB_WORKSPACE/source" \
+              --script "$MACOS_BUILD_SCRIPT" \
+              --artifact "$MACOS_ARTIFACT" \
+              --log "$RUNNER_TEMP/private-output/build.log" \
+              --ipa "$RUNNER_TEMP/private-output/App.ipa" \
+              --recipient "$ARTIFACT_RECIPIENT" \
+              --output "$RUNNER_TEMP/encrypted"
+          fi
           intermediate=()
           if [ "$OPERATION" = "testflight" ] || [ "$OPERATION" = "adhoc" ]; then intermediate=(--project-intermediate); fi
           if [ "$OPERATION" = "test" ]; then intermediate=(--run-tests); fi

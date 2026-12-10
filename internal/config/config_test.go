@@ -288,3 +288,25 @@ func TestValidateAppPath(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_MacOSValidation(t *testing.T) {
+	base := Config{Project: "App", Platform: "ios", GitHub: GitHubConfig{Owner: "o", Repo: "r"}}
+	cases := []struct {
+		macos MacOSConfig
+		ok    bool
+	}{
+		{MacOSConfig{}, true},
+		{MacOSConfig{BuildScript: "scripts/build.sh", Artifact: "dist/App.zip"}, true},
+		{MacOSConfig{BuildScript: "scripts/build.sh"}, false},
+		{MacOSConfig{Artifact: "dist/App.zip"}, false},
+		{MacOSConfig{BuildScript: "../build.sh", Artifact: "dist/App.zip"}, false},
+		{MacOSConfig{BuildScript: "scripts/build.sh", Artifact: ".git/config"}, false},
+	}
+	for _, c := range cases {
+		cfg := base
+		cfg.MacOS = c.macos
+		if err := cfg.Validate(); (err == nil) != c.ok {
+			t.Errorf("Validate(%+v) = %v, want ok=%v", c.macos, err, c.ok)
+		}
+	}
+}

@@ -26,6 +26,9 @@ type projectFacts struct {
 // with what the project contains is reported in Notes. bundleFlag, when set,
 // overrides the detected bundle identifier.
 func readProjectFacts(root string, cfg *config.Config, bundleFlag string) (*projectFacts, error) {
+	if cfg.IsMacOS() {
+		return macOSProjectFacts(cfg, bundleFlag)
+	}
 	layout, err := projectdetect.Resolve(root, cfg.IOS.AppPath)
 	if err != nil {
 		return nil, err
@@ -75,6 +78,18 @@ func readProjectFacts(root string, cfg *config.Config, bundleFlag string) (*proj
 	return facts, nil
 }
 
+// macOSProjectFacts describes a native macOS application, which has no iOS
+// project to detect: its build script builds it, so the registry records the
+// repository root, the native framework and, only when given, a bundle id.
+func macOSProjectFacts(cfg *config.Config, bundleFlag string) (*projectFacts, error) {
+	facts := &projectFacts{Framework: projectdetect.FrameworkNative, BundleID: bundleFlag}
+	if bundleFlag != "" && !registry.BundleIDPattern.MatchString(bundleFlag) {
+		return nil, fmt.Errorf("bundle identifier %q is not valid", bundleFlag)
+	}
+	facts.Notes = append(facts.Notes, "macOS application: built by "+cfg.MacOS.BuildScript+", returns "+cfg.MacOS.Artifact)
+	return facts, nil
+}
+
 // describeNotes joins notes for printing, one per line.
 func describeNotes(notes []string) string { return strings.Join(notes, "\n") }
 
@@ -105,6 +120,8 @@ func registrationProblems(facts *projectFacts, cfg *config.Config, entry *regist
 		configuration = "Debug"
 	}
 	differ("configuration", entry.Configuration, configuration)
+	differ("macos_build_script", entry.MacOSBuildScript, cfg.MacOS.BuildScript)
+	differ("macos_artifact", entry.MacOSArtifact, cfg.MacOS.Artifact)
 	if entry.BundleID != "" && facts.BundleID != "" {
 		differ("bundle_id", entry.BundleID, facts.BundleID)
 	}
