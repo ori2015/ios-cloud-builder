@@ -115,11 +115,12 @@ func copyEntitlementsRequest(derivedData, appPath, configuration string, log io.
 }
 
 // requestsAssociatedDomains reports whether the project entitlements ask for
-// anything this package honours: associated domains or iCloud services.
+// anything this package honours: associated domains, iCloud services or a
+// narrower set of CarPlay entitlements.
 func requestsAssociatedDomains(data []byte) bool {
 	var request entitlementsRequest
 	_, err := plist.Unmarshal(data, &request)
-	return err == nil && (len(request.Domains) > 0 || len(request.ICloudServices) > 0)
+	return err == nil && (len(request.Domains) > 0 || len(request.ICloudServices) > 0 || len(declaredCarPlayKeys(data)) > 0)
 }
 
 // entitlementsRequest is the part of the project's entitlements that is read.
@@ -199,6 +200,7 @@ func takeAssociatedDomainsRequest(appPath string, log io.Writer) []string {
 type sanitisedRequest struct {
 	Domains        []string
 	ICloudServices []string
+	CarPlay        []string
 }
 
 // takeEntitlementsRequest is takeAssociatedDomainsRequest plus the requested
@@ -221,7 +223,83 @@ func takeEntitlementsRequest(appPath string, log io.Writer) sanitisedRequest {
 	if len(services) > 0 {
 		_, _ = fmt.Fprintf(log, "Accepted %d iCloud service request(s).\n", len(services))
 	}
-	return sanitisedRequest{Domains: kept, ICloudServices: services}
+	carPlay := declaredCarPlayKeys(data)
+	if len(carPlay) > 0 {
+		_, _ = fmt.Fprintf(log, "The project declares %d CarPlay entitlement(s); the signature keeps only those the profile grants.\n", len(carPlay))
+	}
+	return sanitisedRequest{Domains: kept, ICloudServices: services, CarPlay: carPlay}
+}
+
+// CarPlay entitlements are granted per App ID, and a profile carries every
+// CarPlay category the App ID holds. A signature may hold a subset of what the
+// profile grants (TN3125), so a project that declares CarPlay keys is signed
+// with only those of them the profile also grants. This can only remove
+// entitlements: a declared key the profile lacks is never added, and a project
+// that declares no CarPlay key keeps the profile's CarPlay entitlements as
+// before.
+const carPlayKeyPrefix = "com.apple.developer.carplay-"
+
+var carPlayKeyPattern = regexp.MustCompile(`^com\.apple\.developer\.carplay-[a-z][a-z-]{0,39}$`)
+
+const maxCarPlayKeys = 16
+
+// declaredCarPlayKeys returns the CarPlay keys the property list sets to true,
+// sorted, de-duplicated and limited to the expected shape.
+func declaredCarPlayKeys(data []byte) []string {
+	var all map[string]any
+	if _, err := plist.Unmarshal(data, &all); err != nil {
+		return nil
+	}
+	var keys []string
+	for key, value := range all {
+		if enabled, ok := value.(bool); ok && enabled && carPlayKeyPattern.MatchString(key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	if len(keys) > maxCarPlayKeys {
+		keys = keys[:maxCarPlayKeys]
+	}
+	return keys
+}
+
+// validateCarPlayKeys re-checks the carried request in the signing job.
+func validateCarPlayKeys(values []string) error {
+	if len(values) > maxCarPlayKeys {
+		return errors.New("invalid CarPlay entitlements in provenance manifest")
+	}
+	seen := map[string]bool{}
+	for _, value := range values {
+		if !carPlayKeyPattern.MatchString(value) || seen[value] {
+			return errors.New("invalid CarPlay entitlements in provenance manifest")
+		}
+		seen[value] = true
+	}
+	return nil
+}
+
+// narrowCarPlayEntitlements drops every CarPlay entitlement of the profile the
+// project did not declare. Without a declaration the map is returned unchanged.
+// The profile's map is never modified.
+func narrowCarPlayEntitlements(profile map[string]any, declared []string) (map[string]any, []string) {
+	if len(declared) == 0 {
+		return profile, nil
+	}
+	keep := map[string]bool{}
+	for _, key := range declared {
+		keep[key] = true
+	}
+	out := make(map[string]any, len(profile))
+	var dropped []string
+	for key, value := range profile {
+		if strings.HasPrefix(key, carPlayKeyPrefix) && !keep[key] {
+			dropped = append(dropped, key)
+			continue
+		}
+		out[key] = value
+	}
+	sort.Strings(dropped)
+	return out, dropped
 }
 
 func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
