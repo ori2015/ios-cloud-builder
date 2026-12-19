@@ -156,13 +156,13 @@ func TestResolvedSimulatorEntitlementsFillsSigningVariables(t *testing.T) {
 func TestAppendCrashReportsShowsOnlyThisAppsNewReports(t *testing.T) {
 	dir := t.TempDir()
 	since := time.Now().Add(-time.Minute)
-	_ = os.WriteFile(filepath.Join(dir, "FlowSip-2026-10-20-120000.ips"), []byte("Exception Type: EXC_CRASH\nline2"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "SampleApp-2026-10-20-120000.ips"), []byte("Exception Type: EXC_CRASH\nline2"), 0600)
 	_ = os.WriteFile(filepath.Join(dir, "Other-2026-10-20-120000.ips"), []byte("other app"), 0600)
-	old := filepath.Join(dir, "FlowSip-2026-10-19-120000.ips")
+	old := filepath.Join(dir, "SampleApp-2026-10-19-120000.ips")
 	_ = os.WriteFile(old, []byte("old crash"), 0600)
 	_ = os.Chtimes(old, since.Add(-time.Hour), since.Add(-time.Hour))
 	var log strings.Builder
-	appendCrashReports(&log, dir, "FlowSip", since)
+	appendCrashReports(&log, dir, "SampleApp", since)
 	got := log.String()
 	if !strings.Contains(got, "EXC_CRASH") || strings.Contains(got, "other app") || strings.Contains(got, "old crash") {
 		t.Fatalf("got %q", got)
@@ -179,7 +179,7 @@ func TestMaestroDriverStartupFailureIsRecognised(t *testing.T) {
 }
 
 func TestSimulatorTipsIncludeQuickPathIntroduction(t *testing.T) {
-	// Regression: the "Speed up your typing by sliding your finger" sheet covered an Amiram screenshot.
+	// Regression: the "Speed up your typing by sliding your finger" sheet covered an app screenshot.
 	found := false
 	for _, key := range simulatorTipsShown {
 		found = found || key == "DidShowContinuousPathIntroduction"
@@ -190,24 +190,24 @@ func TestSimulatorTipsIncludeQuickPathIntroduction(t *testing.T) {
 }
 
 func TestSimulatorAppLogPredicateNamesTheApp(t *testing.T) {
-	got := simulatorAppLogPredicate(`Flow"Sip`, "com.drinkordry.app")
-	if !strings.Contains(got, `process == "FlowSip"`) || !strings.Contains(got, `CONTAINS[c] "com.drinkordry.app"`) || strings.Contains(got, `Flow"Sip`) ||
+	got := simulatorAppLogPredicate(`Sample"App`, "com.example.sampleapp")
+	if !strings.Contains(got, `process == "SampleApp"`) || !strings.Contains(got, `CONTAINS[c] "com.example.sampleapp"`) || strings.Contains(got, `Sample"App`) ||
 		!strings.Contains(got, `NOT (subsystem == "com.apple.dt.xctest")`) || !strings.Contains(got, `NOT (process BEGINSWITH "maestro-driver")`) {
 		t.Fatalf("got %s", got)
 	}
 }
 
 func TestLaunchedPIDReadsSimctlOutput(t *testing.T) {
-	if got := launchedPID([]byte("com.drinkordry.app: 20876\nsome app output\n"), "com.drinkordry.app"); got != "20876" {
+	if got := launchedPID([]byte("com.example.sampleapp: 20876\nsome app output\n"), "com.example.sampleapp"); got != "20876" {
 		t.Fatalf("got %q", got)
 	}
-	if got := launchedPID([]byte("An error was encountered processing the command\n"), "com.drinkordry.app"); got != "" {
+	if got := launchedPID([]byte("An error was encountered processing the command\n"), "com.example.sampleapp"); got != "" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestSimulatorBuildArgsSignLocallyEmbedsEntitlements(t *testing.T) {
-	// Regression: FlowSip trapped on launch because the unsigned simulator build carried no
+	// Regression: SampleApp trapped on launch because the unsigned simulator build carried no
 	// CloudKit entitlement. The first attempt signs to run locally, with no team or profile.
 	signed := strings.Join(simulatorBuildArgs("App.xcworkspace", "", "App", "Release", "/dd", true), " ")
 	for _, want := range []string{"-workspace App.xcworkspace", "-sdk iphonesimulator", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=", "PROVISIONING_PROFILE_SPECIFIER="} {
@@ -251,7 +251,7 @@ func TestMaestroAttemptStopsAtItsBudget(t *testing.T) {
 }
 
 func TestDriverFailureRestartsTheSimulatorBeforeRetry(t *testing.T) {
-	// Regression: Stillbox's driver never started twice in the same simulator session.
+	// Regression: the app's driver never started twice in the same simulator session.
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script fixtures are POSIX-specific")
 	}
@@ -280,7 +280,7 @@ func TestDriverFailureRestartsTheSimulatorBeforeRetry(t *testing.T) {
 }
 
 func TestSystemAppsToWarmCoverBothPickers(t *testing.T) {
-	// Regression: Stillbox's Files and Photos pickers stayed blank / "Loading..." on a cold simulator.
+	// Regression: an app's Files and Photos pickers stayed blank / "Loading..." on a cold simulator.
 	want := map[string]bool{"com.apple.DocumentsApp": false, "com.apple.mobileslideshow": false}
 	for _, app := range systemAppsToWarm {
 		want[app] = true

@@ -46,7 +46,7 @@ func TestFilterDestinationArgs(t *testing.T) {
 	}
 }
 
-// Regression: a test host that crashed (FlowSip, CloudKit without entitlement) was reported as
+// Regression: a test host that crashed (SampleApp, CloudKit without entitlement) was reported as
 // "no runnable simulator destination".
 func TestTestsReachedExecution(t *testing.T) {
 	ran := []string{

@@ -150,7 +150,7 @@ func (c *Coordinator) buildRepository(ctx context.Context, opts BuildOptions) (*
 
 	// Step 1: Snapshot the working tree so the build matches what's on disk
 	c.progress.Update(PhaseSnapshot, "Snapshotting working tree...")
-	sha, err := snapshot.Create(ctx, fmt.Sprintf("ios-builder snapshot %s", buildID))
+	sha, err := snapshot.Create(ctx, snapshot.CommitMessage(buildID))
 	if err != nil {
 		c.progress.Error(PhaseSnapshot, err)
 		return nil, fmt.Errorf("failed to snapshot working tree: %w", err)

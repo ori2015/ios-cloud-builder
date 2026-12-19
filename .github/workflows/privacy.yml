@@ -1,0 +1,60 @@
+name: Privacy
+
+# Fails when a private project's name reaches this public repository: in the
+# tree, in pushed or proposed commits, or in a pull request's title and body.
+# The terms live in the PRIVATE_TERMS secret and are never printed; a failure
+# names only the file, commit or field where a term appeared.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  private-terms:
+    name: No private names
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tree, commits and pull request text
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+          FORK: ${{ github.event.pull_request.head.repo.fork }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -z "$PRIVATE_TERMS" ]; then
+            if [ "$FORK" = "true" ]; then
+              echo "Fork pull requests get no secrets; the maintainer's push check covers the merge."
+              exit 0
+            fi
+            echo "::error::PRIVATE_TERMS secret is missing"
+            exit 1
+          fi
+          terms="$RUNNER_TEMP/private-terms"
+          printf '%s\n' "$PRIVATE_TERMS" > "$terms"
+          status=0
+          scripts/private-terms-check.sh "$terms" tree || status=1
+          if [ "$EVENT" = "pull_request" ]; then
+            scripts/private-terms-check.sh "$terms" commits "$BASE..$HEAD" || status=1
+            printf '%s\n' "$PR_TITLE" | scripts/private-terms-check.sh "$terms" text "the pull request title" || status=1
+            printf '%s\n' "$PR_BODY" | scripts/private-terms-check.sh "$terms" text "the pull request body" || status=1
+          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            scripts/private-terms-check.sh "$terms" commits "$BEFORE..$AFTER" || status=1
+          fi
+          rm -f "$terms"
+          exit "$status"

@@ -86,18 +86,21 @@ jobs:
           permission-contents: read
           skip-token-revoke: true
 
-      - name: Checkout exactly the authorized private snapshot
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          repository: ${{ steps.project.outputs.source_owner }}/${{ steps.project.outputs.source_repo }}
-          ref: ${{ steps.project.outputs.snapshot_ref }}
-          token: ${{ steps.source-token.outputs.token }}
-          path: source
-          persist-credentials: false
-          fetch-depth: 1
-          fetch-tags: false
-          submodules: false
-          lfs: false
+      # Not actions/checkout: it prints the fetched commit's message, which is
+      # private whenever the ref is not a builder snapshot. builder-runner
+      # fetches silently and builds only the snapshot commit for this build.
+      - name: Fetch exactly the authorized private snapshot
+        env:
+          SOURCE_TOKEN: ${{ steps.source-token.outputs.token }}
+          SOURCE_REPOSITORY: ${{ steps.project.outputs.source_owner }}/${{ steps.project.outputs.source_repo }}
+          SNAPSHOT_REF: ${{ steps.project.outputs.snapshot_ref }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          "$RUNNER_TEMP/builder-runner" fetch-source \
+            --source "$GITHUB_WORKSPACE/source" \
+            --repository "$SOURCE_REPOSITORY" \
+            --ref "$SNAPSHOT_REF" \
+            --build-id "$BUILD_ID"
 
       - name: Revoke private repository token before project code
         if: always() && steps.source-token.outcome == 'success'

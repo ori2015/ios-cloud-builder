@@ -37,6 +37,8 @@ func run(args []string) error {
 		return detect(args[1:])
 	case "tool-versions":
 		return toolVersions(args[1:])
+	case "fetch-source":
+		return fetchSource(args[1:])
 	case "verify-checkout":
 		return verifyCheckout(args[1:])
 	case "restore-snapshot":
@@ -320,6 +322,28 @@ func toolVersions(args []string) error {
 		return fmt.Errorf("tool version detection failed")
 	}
 	fmt.Printf("flutter_version=%s\nnode_version=%s\nxcode_version=%s\n", versions.Flutter, versions.Node, versions.Xcode)
+	return nil
+}
+
+func fetchSource(args []string) error {
+	flags := newFlags("fetch-source")
+	var options runner.FetchSourceOptions
+	flags.StringVar(&options.SourceRoot, "source", "", "")
+	flags.StringVar(&options.Repository, "repository", "", "")
+	flags.StringVar(&options.Ref, "ref", "", "")
+	flags.StringVar(&options.BuildID, "build-id", "", "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return fmt.Errorf("invalid private source arguments")
+	}
+	// The credential comes from the environment so it never appears in a
+	// command line; the revoke step reads the same variable afterwards.
+	options.Token = os.Getenv("SOURCE_TOKEN")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	if err := runner.FetchPrivateSnapshot(ctx, &options); err != nil {
+		return err
+	}
+	fmt.Println("Private snapshot fetched")
 	return nil
 }
 
