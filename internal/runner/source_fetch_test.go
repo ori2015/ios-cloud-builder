@@ -16,7 +16,7 @@ const (
 	fetchNamespace = "0123456789abcdef0123456789abcdef"
 )
 
-func gitFixture(t *testing.T, dir string, args ...string) string {
+func gitFixture(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
@@ -27,7 +27,6 @@ func gitFixture(t *testing.T, dir string, args ...string) string {
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
 }
 
 // privateRemote creates a bare repository whose snapshot ref points at a
