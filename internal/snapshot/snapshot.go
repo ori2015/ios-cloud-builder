@@ -33,6 +33,13 @@ type RemoteRef struct {
 	CreatedAt time.Time
 }
 
+// CommitMessage is the complete message of every snapshot commit. The central
+// workflow refuses to build any other commit, so a private commit message can
+// never reach its public log.
+func CommitMessage(buildID string) string {
+	return "ios-builder snapshot " + buildID
+}
+
 // Ref returns the remote ref that holds the snapshot for a build.
 func Ref(buildID string) string {
 	return refPrefix + buildID
@@ -180,7 +187,7 @@ func ListStale(ctx context.Context, remote string, maxAge time.Duration, now tim
 		if err != nil {
 			return nil, fmt.Errorf("read marker for %s: %w", ref, err)
 		}
-		if strings.TrimSpace(subject) != "ios-builder snapshot "+buildID {
+		if strings.TrimSpace(subject) != CommitMessage(buildID) {
 			continue
 		}
 		if now.Sub(created) >= maxAge {

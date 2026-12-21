@@ -259,7 +259,7 @@ func TestMaterializeProvisioningProfilesSupportsLegacyAndBundle(t *testing.T) {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
 	for name, contents := range map[string]string{
-		"TripNearby.mobileprovision": "trip profile",
+		"ExampleApp.mobileprovision": "example profile",
 		"App.mobileprovision":        "profile",
 	} {
 		member, err := writer.Create(name)

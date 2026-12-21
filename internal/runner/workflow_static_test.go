@@ -97,9 +97,9 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	text := strings.ReplaceAll(string(rootWorkflow), "\r\n", "\n")
 	for _, required := range []string{
 		"workflow_dispatch:", "permissions:\n  contents: read", "runs-on: macos-15",
-		"path: builder", "path: source", "persist-credentials: false",
+		"path: builder", "persist-credentials: false",
+		"builder-runner\" fetch-source", "SOURCE_TOKEN: ${{ steps.source-token.outputs.token }}",
 		"Set up trusted Go toolchain", "go-version-file: builder/go.mod", "cache: false",
-		"submodules: false", "lfs: false",
 		"APP_CLIENT_ID", "APP_PRIVATE_KEY", "PROJECT_REGISTRY", "project_id:",
 		"repositories: ${{ steps.project.outputs.source_repo }}",
 		"client-id: ${{ vars.APP_CLIENT_ID }}",
@@ -128,7 +128,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	}
 	deployJob := text[deployIndex:]
 	for _, forbidden := range []string{
-		"path: source", "APP_PRIVATE_KEY", "source-token", "source_owner", "source_repo",
+		"path: source", "fetch-source", "APP_PRIVATE_KEY", "source-token", "source_owner", "source_repo",
 		"App.ipa\n", "App.ipa.age\n          retention-days",
 		"TESTFLIGHT_BETA_GROUPS: ${{ vars.TESTFLIGHT_BETA_GROUPS }}",
 	} {
@@ -170,7 +170,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	// that apply to the TestFlight job cannot apply here. It must still never see
 	// private source, nor the App credentials that could reach it.
 	for _, forbidden := range []string{
-		"path: source", "APP_PRIVATE_KEY", "source-token", "source_owner", "source_repo",
+		"path: source", "fetch-source", "APP_PRIVATE_KEY", "source-token", "source_owner", "source_repo",
 	} {
 		if strings.Contains(adhocJob, forbidden) {
 			t.Errorf("ad hoc signing job contains forbidden text %q", forbidden)
@@ -196,7 +196,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 		t.Fatal("isolated trusted packaging job is missing")
 	}
 	packageJob := text[packageIndex:adhocIndex]
-	if strings.Contains(packageJob, "path: source") || strings.Contains(packageJob, "APP_PRIVATE_KEY") {
+	if strings.Contains(packageJob, "fetch-source") || strings.Contains(packageJob, "APP_PRIVATE_KEY") {
 		t.Fatal("trusted packaging job can access private source credentials or checkout")
 	}
 	if strings.Count(text, "id-token: write") != 1 || strings.Count(text, "attestations: write") != 1 {
@@ -209,7 +209,9 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	for _, forbidden := range []string{
 		"pull_request:", "pull_request_target:", "issue_comment:", "workflow_run:",
 		"actions/cache", "DerivedData cache", "use_signing", "IOS_CERTIFICATE",
-		"GITHUB_STEP_SUMMARY", "eval ", "printenv", "git remote -v", "npm install",
+		"GITHUB_STEP_SUMMARY", "eval ",
+		// actions/checkout prints the private commit message; only builder-runner fetches private source.
+		"repository: ${{ steps.project.outputs", "path: source", "printenv", "git remote -v", "npm install",
 		"app-id:", "encrypted/*.age", "notify-approval:", "TELEGRAM_BOT_TOKEN",
 		"TELEGRAM_CHAT_ID", "APPROVAL_URL", "approval required", "--registry ",
 	} {
@@ -232,7 +234,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 		"Build trusted runner before private checkout",
 		"Resolve opaque project and mask private metadata",
 		"Create repository-scoped GitHub App token",
-		"Checkout exactly the authorized private snapshot",
+		"Fetch exactly the authorized private snapshot",
 		"Revoke private repository token before project code",
 		"Verify checkout credential cleanup",
 		"Restore bounded large-file snapshot chunks",

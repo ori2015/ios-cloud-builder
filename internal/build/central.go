@@ -78,7 +78,7 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 	}
 
 	c.progress.Update(PhaseSnapshot, "Snapshotting working tree...")
-	sha, err := snapshot.Create(ctx, fmt.Sprintf("ios-builder snapshot %s", buildID))
+	sha, err := snapshot.Create(ctx, snapshot.CommitMessage(buildID))
 	if err != nil {
 		c.progress.Error(PhaseSnapshot, err)
 		return result, fmt.Errorf("failed to snapshot working tree: %w", err)

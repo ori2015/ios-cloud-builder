@@ -1,0 +1,51 @@
+#!/bin/sh
+# Blocks a push whose commits name a private project. Terms come from the
+# local central-builder registries (repository names, bundle identifiers,
+# snapshot namespaces) plus ~/.config/ios-builder/private-terms.txt (app names).
+# Enable once per clone:  git config core.hooksPath scripts/git-hooks
+set -eu
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/ios-builder"
+terms=$(mktemp)
+trap 'rm -f "$terms"' EXIT
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I - "$config" > "$terms" <<'PY'
+import glob, json, os, sys
+seen = set()
+for path in glob.glob(os.path.join(sys.argv[1], "registries", "*.json")):
+    try:
+        data = json.load(open(path))
+    except (OSError, ValueError):
+        continue
+    for project in (data.get("projects") or {}).values():
+        if isinstance(project, dict):
+            for key in ("repo", "bundle_id", "snapshot_namespace"):
+                value = project.get(key)
+                if isinstance(value, str) and value:
+                    seen.add(value)
+print("\n".join(sorted(seen)))
+PY
+fi
+if [ -f "$config/private-terms.txt" ]; then
+  cat "$config/private-terms.txt" >> "$terms"
+fi
+if [ ! -s "$terms" ]; then
+  exit 0  # Not a central-builder owner's machine: nothing private to protect.
+fi
+
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    range="$local_sha --not --remotes"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  # shellcheck disable=SC2086 # range is deliberately split into rev-list arguments
+  scripts/private-terms-check.sh "$terms" commits $range || status=1
+done
+if [ "$status" -ne 0 ]; then
+  echo "Push blocked: replace private names with example names (com.example.app, ExampleApp)." >&2
+fi
+exit "$status"
