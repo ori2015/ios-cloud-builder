@@ -246,6 +246,7 @@ func signAdHoc(ctx context.Context, options *AdHocOptions, manifest *ProvenanceM
 
 		associatedDomains: manifest.AssociatedDomains,
 		icloudServices:    manifest.ICloudServices,
+		carPlay:           manifest.CarPlay,
 	}); err != nil {
 		return "", err
 	}
@@ -417,6 +418,7 @@ func deployTestFlight(ctx context.Context, options *TestFlightOptions, manifest 
 
 		associatedDomains: manifest.AssociatedDomains,
 		icloudServices:    manifest.ICloudServices,
+		carPlay:           manifest.CarPlay,
 	}); err != nil {
 		return err
 	}
@@ -486,6 +488,7 @@ type signRequest struct {
 	// from the provenance manifest; see mergeAssociatedDomains.
 	associatedDomains []string
 	icloudServices    []string
+	carPlay           []string
 }
 
 // signApplicationInPlace imports the distribution identity, selects or creates a
@@ -554,6 +557,7 @@ func signApplicationInPlace(ctx context.Context, req *signRequest) error {
 		profileType: req.profileType, secretsDir: req.secretsDir, log: req.privateLog,
 		associatedDomains: req.associatedDomains,
 		icloudServices:    req.icloudServices,
+		carPlay:           req.carPlay,
 	}
 	return signer.signPlan(ctx, req.plan)
 }
