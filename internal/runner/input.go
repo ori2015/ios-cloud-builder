@@ -75,7 +75,7 @@ func (in *Inputs) Validate() error {
 	if err != nil || recipient.String() != in.ArtifactRecipient {
 		return fmt.Errorf("invalid artifact_recipient")
 	}
-	if in.Operation != OperationBuild && in.Operation != OperationTest && in.Operation != OperationScreenshots && in.Operation != OperationTestFlight && in.Operation != OperationAdHoc && in.Operation != OperationMacOS {
+	if in.Operation != OperationBuild && in.Operation != OperationTest && in.Operation != OperationScreenshots && in.Operation != OperationTestFlight && in.Operation != OperationAdHoc && in.Operation != OperationMacOS && in.Operation != OperationFeedback {
 		return fmt.Errorf("invalid operation")
 	}
 	return nil
@@ -109,7 +109,13 @@ func ResolveProject(in *Inputs, registryJSON, outputPath string, commands io.Wri
 		return fmt.Errorf("open GitHub output")
 	}
 	defer output.Close()
-	if project.IsMacOS() != (in.Operation == OperationMacOS) {
+	if in.Operation == OperationFeedback {
+		// Feedback is read from App Store Connect for the pinned application
+		// only; no source is checked out and nothing is built.
+		if project.BundleID == "" {
+			return fmt.Errorf("feedback requires a pinned bundle identifier; re-register the project to record it")
+		}
+	} else if project.IsMacOS() != (in.Operation == OperationMacOS) {
 		if project.IsMacOS() {
 			return fmt.Errorf("this project is registered as a macOS application; use the macos operation")
 		}

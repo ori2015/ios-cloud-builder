@@ -80,7 +80,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	if err := yaml.Unmarshal(rootWorkflow, &parsed); err != nil {
 		t.Fatalf("central workflow is not valid YAML: %v", err)
 	}
-	for _, jobName := range []string{"trusted-package", "sign-adhoc", "sign-and-deploy"} {
+	for _, jobName := range []string{"trusted-package", "sign-adhoc", "sign-and-deploy", "testflight-feedback"} {
 		job, ok := parsed.Jobs[jobName]
 		if !ok {
 			t.Fatalf("central workflow is missing protected job %q", jobName)
