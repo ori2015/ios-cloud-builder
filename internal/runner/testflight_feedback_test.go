@@ -153,7 +153,7 @@ func TestFetchTestFlightFeedbackEncryptsReportWhenCredentialsMissing(t *testing.
 		t.Fatal(err)
 	}
 	plaintext, _ := io.ReadAll(reader)
-	if !strings.Contains(string(plaintext), "App Store Connect API credentials are not configured") {
+	if !strings.Contains(string(plaintext), "missing App Store Connect API credentials") {
 		t.Fatalf("report = %q", plaintext)
 	}
 }

@@ -99,7 +99,7 @@ func FetchTestFlightFeedback(ctx context.Context, options *FeedbackOptions) erro
 	}
 	var fetchErr error
 	if keyValue == "" || keyID == "" || issuerID == "" {
-		fetchErr = fmt.Errorf("App Store Connect API credentials are not configured")
+		fetchErr = errors.New("missing App Store Connect API credentials")
 	} else if api, clientErr := newAppStoreConnectClient(keyID, issuerID, keyValue); clientErr != nil {
 		fetchErr = clientErr
 	} else {
@@ -131,8 +131,9 @@ func writeTestFlightFeedback(ctx context.Context, api *appStoreConnectClient, bu
 		return err
 	}
 	fmt.Fprintf(out, "TestFlight crash feedback for %s: %d newest submission(s)\n", bundleID, len(submissions.items))
-	for index, submission := range submissions.items {
-		a := submission.Attributes
+	for index := range submissions.items {
+		submission := &submissions.items[index]
+		a := &submission.Attributes
 		fmt.Fprintf(out, "\n==================== %d/%d  submission %s ====================\n", index+1, len(submissions.items), submission.ID)
 		fmt.Fprintf(out, "Created:   %s\n", a.CreatedDate)
 		version := submissions.buildVersions[submission.BuildID]
