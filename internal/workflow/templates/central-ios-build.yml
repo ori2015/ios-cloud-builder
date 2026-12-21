@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       operation:
-        description: Unsigned local build, protected TestFlight deployment, signed ad hoc IPA, or native macOS build
+        description: Unsigned local build, protected TestFlight deployment, signed ad hoc IPA, native macOS build, or TestFlight crash feedback
         required: true
         default: build
         type: choice
@@ -28,12 +28,15 @@ on:
           - testflight
           - adhoc
           - macos
+          - feedback
 
 permissions:
   contents: read
 
 jobs:
   build:
+    # Feedback reads App Store Connect only; it never checks out or builds project source.
+    if: inputs.operation != 'feedback'
     runs-on: xcode-27
     # Screenshot runs build, boot a simulator and drive the app (the runner bounds the flow itself).
     timeout-minutes: ${{ inputs.operation == 'screenshots' && 90 || 45 }}
@@ -636,3 +639,89 @@ jobs:
             exit 1
           fi
           echo "App Store Connect deployment completed. Configured beta-group publishing, when present, also completed."
+
+  testflight-feedback:
+    if: inputs.operation == 'feedback'
+    environment: apple-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUILD_ID: ${{ inputs.build_id }}
+      PROJECT_ID: ${{ inputs.project_id }}
+
+    steps:
+      - name: Checkout trusted public builder only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: builder
+          persist-credentials: false
+
+      - name: Set up trusted Go toolchain
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: builder/go.mod
+          cache: false
+
+      - name: Build trusted feedback runner
+        working-directory: builder
+        run: |
+          go mod verify
+          go build -trimpath -o "$RUNNER_TEMP/builder-runner" ./cmd/builder-runner
+
+      - name: Resolve opaque project and mask private metadata
+        id: project
+        env:
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+          OPERATION: ${{ inputs.operation }}
+          PROJECT_REGISTRY: ${{ secrets.PROJECT_REGISTRY }}
+        run: |
+          "$RUNNER_TEMP/builder-runner" resolve-project \
+            --build-id "$BUILD_ID" \
+            --project-id "$PROJECT_ID" \
+            --artifact-recipient "$ARTIFACT_RECIPIENT" \
+            --operation "$OPERATION" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Read TestFlight crash feedback and encrypt the report
+        id: feedback
+        continue-on-error: true
+        env:
+          BUNDLE_ID: ${{ steps.project.outputs.bundle_id }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+        run: |
+          "$RUNNER_TEMP/builder-runner" testflight-feedback \
+            --bundle-id "$BUNDLE_ID" \
+            --log "$RUNNER_TEMP/feedback-private/build.log" \
+            --recipient "$ARTIFACT_RECIPIENT" \
+            --output "$RUNNER_TEMP/encrypted"
+
+      - name: Upload encrypted feedback report only
+        id: feedback-upload
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: ios-builder-${{ inputs.build_id }}
+          path: ${{ runner.temp }}/encrypted/build.log.age
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
+          compression-level: 0
+
+      - name: Report feedback status
+        if: always()
+        env:
+          FEEDBACK_OUTCOME: ${{ steps.feedback.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.feedback-upload.outcome }}
+        run: |
+          if [ "$UPLOAD_OUTCOME" != "success" ]; then
+            echo "Encrypted feedback report upload failed."
+            exit 1
+          fi
+          if [ "$FEEDBACK_OUTCOME" != "success" ]; then
+            echo "Reading TestFlight feedback failed. Download the encrypted report using Builder CLI."
+            exit 1
+          fi
+          echo "TestFlight feedback report encrypted and uploaded."

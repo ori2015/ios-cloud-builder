@@ -55,6 +55,8 @@ func run(args []string) error {
 		return deployTestFlight(args[1:])
 	case "sign-adhoc":
 		return signAdHoc(args[1:])
+	case "testflight-feedback":
+		return testflightFeedback(args[1:])
 	case "plan-signing":
 		return planSigning(args[1:])
 	default:
@@ -177,6 +179,30 @@ func deployTestFlight(args []string) error {
 		return fmt.Errorf("secure TestFlight deployment preparation failed")
 	}
 	fmt.Println("App Store Connect deployment completed; encrypted diagnostics are ready")
+	return nil
+}
+
+func testflightFeedback(args []string) error {
+	flags := newFlags("testflight-feedback")
+	var options runner.FeedbackOptions
+	flags.StringVar(&options.BundleID, "bundle-id", "", "")
+	flags.IntVar(&options.Limit, "limit", 0, "")
+	flags.StringVar(&options.LogPath, "log", "", "")
+	flags.StringVar(&options.Recipient, "recipient", "", "")
+	flags.StringVar(&options.OutputDir, "output", "", "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return fmt.Errorf("invalid TestFlight feedback arguments")
+	}
+	fmt.Println("Reading TestFlight crash feedback; the report is private")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if err := runner.FetchTestFlightFeedback(ctx, &options); err != nil {
+		if err == runner.ErrFeedbackFailed {
+			return err
+		}
+		return fmt.Errorf("secure TestFlight feedback preparation failed")
+	}
+	fmt.Println("TestFlight feedback report encrypted")
 	return nil
 }
 

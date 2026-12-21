@@ -628,6 +628,31 @@ var iosLogsCmd = &cobra.Command{
 	},
 }
 
+var iosFeedbackCmd = &cobra.Command{
+	Use:   "feedback",
+	Short: "Download TestFlight crash feedback (tester comment, device and crash log) for this project",
+	Long: `Reads the newest TestFlight crash submissions of the project's registered bundle from
+App Store Connect through the central builder's protected job and saves the decrypted
+report. No source snapshot is pushed and nothing is built.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		ghClient, err := getGitHubClient()
+		if err != nil {
+			return err
+		}
+		output, _ := cmd.Flags().GetString("output")
+		path, err := build.NewCoordinator(cfg, ghClient).FetchFeedback(cmd.Context(), output)
+		if path != "" {
+			fmt.Println("Report:", path)
+		}
+		return err
+	},
+}
+
 var updateCmd = &cobra.Command{
 	Use:   "update",
 	Short: "Update builder to the latest release",
@@ -684,6 +709,8 @@ func init() {
 	iosCmd.AddCommand(iosShareCmd)
 	iosLogsCmd.Flags().StringP("output", "o", "dist/logs", "Output directory for decrypted logs")
 	iosCmd.AddCommand(iosLogsCmd)
+	iosFeedbackCmd.Flags().StringP("output", "o", "dist/feedback", "Output directory for the decrypted feedback report")
+	iosCmd.AddCommand(iosFeedbackCmd)
 }
 
 func runIOSBuild(cmd *cobra.Command, args []string) error {
