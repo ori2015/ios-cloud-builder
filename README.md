@@ -361,6 +361,12 @@ builder ios build --testflight
 
 The command's default three-hour timeout includes build, signing, upload, and
 configured App Store Connect processing; it can be changed with `--timeout`.
+
+GitHub gives up on a job after about 15 minutes without a free Mac. The CLI then
+asks again for that job only, keeping the finished ones, for up to `--mac-wait`
+(12 hours by default). Waiting does not use up `--timeout`. A job that did run
+and failed is never repeated.
+
 No signed IPA is downloaded or retained as a GitHub artifact.
 The protected job queries App Store Connect for the application's existing builds
 under the current marketing version, increments the highest leading build-number

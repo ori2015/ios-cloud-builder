@@ -24,6 +24,7 @@ type WorkflowRun struct {
 	DisplayTitle string    `json:"display_title"`
 	HeadBranch   string    `json:"head_branch"`
 	HeadSHA      string    `json:"head_sha"`
+	RunAttempt   int       `json:"run_attempt"`
 	Status       string    `json:"status"`     // queued, in_progress, completed
 	Conclusion   string    `json:"conclusion"` // success, failure, cancelled, skipped
 	HTMLURL      string    `json:"html_url"`
@@ -98,10 +99,14 @@ type WorkflowRunsResponse struct {
 
 // Job represents a job within a workflow run
 type Job struct {
-	ID     int64     `json:"id"`
-	Name   string    `json:"name"`
-	Status string    `json:"status"`
-	Steps  []JobStep `json:"steps"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	// Conclusion is set once the job completed.
+	Conclusion string `json:"conclusion"`
+	// RunnerName is empty while no machine has taken the job.
+	RunnerName string    `json:"runner_name"`
+	Steps      []JobStep `json:"steps"`
 }
 
 // JobStep represents a single step within a job

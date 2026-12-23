@@ -685,6 +685,7 @@ func init() {
 	// iOS build command flags
 	iosBuildCmd.Flags().StringP("output", "o", "dist", "Output directory for IPA")
 	iosBuildCmd.Flags().Duration("timeout", 30*time.Minute, "Build timeout")
+	iosBuildCmd.Flags().Duration("mac-wait", build.DefaultMacWait, "How long to keep asking for a free Mac; does not use up --timeout")
 	iosBuildCmd.Flags().Bool("unsigned", false, "Build unsigned IPA (skip code signing even if configured)")
 	iosBuildCmd.Flags().Bool("testflight", false, "Sign and upload through the protected central Environment")
 	iosBuildCmd.Flags().Bool("adhoc", false, "Sign for ad hoc installation on registered devices and return the signed IPA")
@@ -692,14 +693,17 @@ func init() {
 	iosCmd.AddCommand(iosBuildCmd)
 	iosTestCmd.Flags().StringP("output", "o", "dist", "Output directory for the decrypted test log")
 	iosTestCmd.Flags().Duration("timeout", 40*time.Minute, "Test timeout")
+	iosTestCmd.Flags().Duration("mac-wait", build.DefaultMacWait, "How long to keep asking for a free Mac; does not use up --timeout")
 	iosTestCmd.Flags().StringP("remote", "r", "origin", "Git remote to push the working-tree snapshot to")
 	iosCmd.AddCommand(iosTestCmd)
 	iosScreenshotsCmd.Flags().StringP("output", "o", "dist", "Output directory for the screenshots and log")
 	iosScreenshotsCmd.Flags().Duration("timeout", 45*time.Minute, "Screenshot run timeout")
+	iosScreenshotsCmd.Flags().Duration("mac-wait", build.DefaultMacWait, "How long to keep asking for a free Mac; does not use up --timeout")
 	iosScreenshotsCmd.Flags().StringP("remote", "r", "origin", "Git remote to push the working-tree snapshot to")
 	iosCmd.AddCommand(iosScreenshotsCmd)
 	iosDeployCmd.Flags().StringP("output", "o", "dist", "Output directory for decrypted diagnostic logs")
 	iosDeployCmd.Flags().Duration("timeout", 3*time.Hour, "Deployment timeout, including App Store Connect processing")
+	iosDeployCmd.Flags().Duration("mac-wait", build.DefaultMacWait, "How long to keep asking for a free Mac; does not use up --timeout")
 	iosDeployCmd.Flags().StringP("remote", "r", "origin", "Git remote to push the working-tree snapshot to")
 	iosCmd.AddCommand(iosDeployCmd)
 
@@ -724,6 +728,7 @@ func runIOSBuild(cmd *cobra.Command, args []string) error {
 	}
 	outputDir, _ := cmd.Flags().GetString("output")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	macWait, _ := cmd.Flags().GetDuration("mac-wait")
 	unsigned, _ := cmd.Flags().GetBool("unsigned")
 	testFlight, _ := cmd.Flags().GetBool("testflight")
 	adHoc, _ := cmd.Flags().GetBool("adhoc")
@@ -753,6 +758,7 @@ func runIOSBuild(cmd *cobra.Command, args []string) error {
 	return runBuild(ctx, cfg, build.BuildOptions{
 		OutputDir:  outputDir,
 		Timeout:    timeout,
+		MacWait:    macWait,
 		Unsigned:   unsigned,
 		TestFlight: testFlight,
 		AdHoc:      adHoc,
@@ -773,6 +779,7 @@ func runIOSTest(cmd *cobra.Command, _ []string) error {
 	}
 	outputDir, _ := cmd.Flags().GetString("output")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	macWait, _ := cmd.Flags().GetDuration("mac-wait")
 	remote, _ := cmd.Flags().GetString("remote")
 	ctx := cmd.Context()
 	if ctx == nil {
@@ -780,7 +787,7 @@ func runIOSTest(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, RunTests: true, Remote: remote})
+	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, MacWait: macWait, RunTests: true, Remote: remote})
 }
 
 func runIOSScreenshots(cmd *cobra.Command, _ []string) error {
@@ -796,6 +803,7 @@ func runIOSScreenshots(cmd *cobra.Command, _ []string) error {
 	}
 	outputDir, _ := cmd.Flags().GetString("output")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	macWait, _ := cmd.Flags().GetDuration("mac-wait")
 	remote, _ := cmd.Flags().GetString("remote")
 	ctx := cmd.Context()
 	if ctx == nil {
@@ -803,7 +811,7 @@ func runIOSScreenshots(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, Screenshots: true, Remote: remote})
+	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, MacWait: macWait, Screenshots: true, Remote: remote})
 }
 
 func runIOSDeploy(cmd *cobra.Command, _ []string) error {
@@ -819,6 +827,7 @@ func runIOSDeploy(cmd *cobra.Command, _ []string) error {
 	}
 	outputDir, _ := cmd.Flags().GetString("output")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	macWait, _ := cmd.Flags().GetDuration("mac-wait")
 	remote, _ := cmd.Flags().GetString("remote")
 	ctx := cmd.Context()
 	if ctx == nil {
@@ -829,6 +838,7 @@ func runIOSDeploy(cmd *cobra.Command, _ []string) error {
 	return runBuild(ctx, cfg, build.BuildOptions{
 		OutputDir:  outputDir,
 		Timeout:    timeout,
+		MacWait:    macWait,
 		TestFlight: true,
 		Remote:     remote,
 	})

@@ -53,7 +53,10 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 	if opts.Timeout == 0 {
 		opts.Timeout = DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(parent, opts.Timeout)
+	if opts.MacWait == 0 {
+		opts.MacWait = DefaultMacWait
+	}
+	ctx, cancel := context.WithTimeout(parent, opts.Timeout+opts.MacWait)
 	defer cancel()
 
 	buildID := uuid.NewString()
@@ -123,9 +126,7 @@ func (c *Coordinator) buildCentral(parent context.Context, opts BuildOptions) (*
 	c.progress.Complete(PhaseWaitingStart, fmt.Sprintf("Workflow started (run #%d)", run.ID))
 
 	c.progress.Update(PhaseBuilding, "Building securely on the central runner...")
-	run, err = c.github.PollForWorkflowCompletion(ctx, owner, repo, run.ID, opts.Timeout, func() {
-		c.showCentralRunningStep(ctx, owner, repo, run.ID)
-	})
+	run, err = c.waitForCentralRun(ctx, c.github, owner, repo, run.ID, opts.Timeout, opts.MacWait)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && opts.TestFlight {
 			err = fmt.Errorf("TestFlight deployment exceeded its %s deadline: %w", opts.Timeout, err)
@@ -628,13 +629,6 @@ func atomicWritePrivate(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
-}
-
-func (c *Coordinator) showCentralRunningStep(ctx context.Context, owner, repo string, runID int64) {
-	step, total, err := c.github.RunningStep(ctx, owner, repo, runID)
-	if err == nil && step != nil {
-		c.progress.UpdateStep(step.Name, step.Number, total, time.Since(step.StartedAt))
-	}
 }
 
 func (c *Coordinator) deleteSnapshotLease(remote, ref, sha string) {

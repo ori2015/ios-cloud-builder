@@ -361,3 +361,22 @@ func TestPollForWorkflowCompletionGivesUpOnPersistentErrors(t *testing.T) {
 		t.Fatalf("err %v after %d calls", err, calls)
 	}
 }
+
+func TestRerunFailedJobs(t *testing.T) {
+	status, calls := http.StatusCreated, 0
+	client, closeServer := workflowTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/o/r/actions/runs/7/rerun-failed-jobs" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(status)
+	})
+	defer closeServer()
+	if err := client.RerunFailedJobs(context.Background(), "o", "r", 7); err != nil {
+		t.Fatalf("RerunFailedJobs() error = %v", err)
+	}
+	status = http.StatusForbidden
+	if err := client.RerunFailedJobs(context.Background(), "o", "r", 7); err == nil || calls != 2 {
+		t.Fatalf("a refused rerun must be an error, got %v after %d calls", err, calls)
+	}
+}
