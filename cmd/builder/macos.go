@@ -33,6 +33,7 @@ itself (for example an ad hoc signature) is all the application carries.`,
 func init() {
 	macosBuildCmd.Flags().StringP("output", "o", "dist", "Output directory for the artifact and log")
 	macosBuildCmd.Flags().Duration("timeout", 45*time.Minute, "Build timeout")
+	macosBuildCmd.Flags().Duration("mac-wait", build.DefaultMacWait, "How long to keep asking for a free Mac; does not use up --timeout")
 	macosBuildCmd.Flags().StringP("remote", "r", "origin", "Git remote to push the working-tree snapshot to")
 	macosCmd.AddCommand(macosBuildCmd)
 	rootCmd.AddCommand(macosCmd)
@@ -54,6 +55,7 @@ func runMacOSBuild(cmd *cobra.Command, _ []string) error {
 	}
 	outputDir, _ := cmd.Flags().GetString("output")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	macWait, _ := cmd.Flags().GetDuration("mac-wait")
 	remote, _ := cmd.Flags().GetString("remote")
 	ctx := cmd.Context()
 	if ctx == nil {
@@ -61,5 +63,5 @@ func runMacOSBuild(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, MacOS: true, Remote: remote})
+	return runBuild(ctx, cfg, build.BuildOptions{OutputDir: outputDir, Timeout: timeout, MacWait: macWait, MacOS: true, Remote: remote})
 }

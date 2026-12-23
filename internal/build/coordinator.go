@@ -107,6 +107,9 @@ type BuildOptions struct {
 	// to OutputDir.
 	MacOS  bool
 	Remote string // Git remote to push the working-tree snapshot to
+	// MacWait is how long to keep asking for a free Mac (central backend). It
+	// does not use up Timeout, which counts only while a machine is working.
+	MacWait time.Duration
 }
 
 // BuildResult contains the result of a build
