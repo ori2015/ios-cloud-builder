@@ -104,6 +104,9 @@ func (s *planSigner) signPlan(ctx context.Context, plan *signingPlan) error {
 		if err := writeSigningEntitlements(entitlementsPath, entitlements, domains); err != nil {
 			return fmt.Errorf("prepare signing entitlements")
 		}
+		if step.Kind == kindApp {
+			_, _ = fmt.Fprintf(s.log, "Associated domains for %s: requested %d; signing %v\n", step.BundleID, len(domains), mergeAssociatedDomains(entitlements, domains)[associatedDomainsKey])
+		}
 		granted[step.BundleID] = appGroupCount(profile.Entitlements)
 		if err := s.tools.Codesign(step.Path, entitlementsPath); err != nil {
 			return err

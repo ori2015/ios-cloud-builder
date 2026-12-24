@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -433,5 +434,46 @@ func TestEntitlementsFileFromBuildSettings(t *testing.T) {
 	}
 	if _, ok := entitlementsFileFromBuildSettings([]byte("Build settings for action build and target X:\n    ACTION = build\n"), resolvedRoot); ok {
 		t.Fatal("settings without an entitlements file produced a path")
+	}
+}
+
+// Flutter builds with its own derived data, so the request must come from the
+// build settings; without it the app is signed with the profile's "*", which
+// matches no host.
+func TestRecordFlutterEntitlements(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script in place of xcodebuild")
+	}
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ios := filepath.Join(source, "app", "ios")
+	app := filepath.Join(source, "app", "build", "ios", "iphoneos", "Runner.app")
+	bin := t.TempDir()
+	for _, dir := range []string{filepath.Join(ios, "Runner.xcodeproj"), filepath.Join(ios, "Runner"), app} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ios, "Runner", "Runner.entitlements"), []byte(testXcentWithDomains), 0600); err != nil {
+		t.Fatal(err)
+	}
+	argsFile := filepath.Join(bin, "args")
+	script := "#!/bin/sh\necho \"$@\" > '" + argsFile + "'\ncat <<'EOF'\nBuild settings for action build and target Runner:\n" +
+		"    CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements\n    SRCROOT = " + ios + "\nEOF\n"
+	if err := os.WriteFile(filepath.Join(bin, "xcodebuild"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run := executor{ctx: t.Context(), env: os.Environ(), log: &bytes.Buffer{}}
+	recordFlutterEntitlements(run, ios, source, "", app)
+	data, err := os.ReadFile(filepath.Join(app, entitlementsRequestFile))
+	if err != nil || string(data) != testXcentWithDomains {
+		t.Fatalf("the project entitlements were not recorded: err=%v data=%q", err, data)
+	}
+	args, err := os.ReadFile(argsFile)
+	if err != nil || !strings.Contains(string(args), "-scheme Runner -configuration Release") {
+		t.Fatalf("xcodebuild arguments = %q err=%v", args, err)
 	}
 }
