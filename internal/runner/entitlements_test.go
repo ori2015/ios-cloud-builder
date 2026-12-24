@@ -76,7 +76,7 @@ func TestValidateAssociatedDomainsFailsClosed(t *testing.T) {
 		"invalid":     {"applinks:example.com?mode=developer"},
 		"duplicate":   {"applinks:a.example.com", "applinks:a.example.com"},
 		"unsorted":    {"applinks:b.example.com", "applinks:a.example.com"},
-		"wrong scope": {"webcredentials:example.com"},
+		"wrong scope": {"activitycontinuation:example.com"},
 	} {
 		if err := validateAssociatedDomains(values); err == nil {
 			t.Errorf("%s list accepted", name)
@@ -281,7 +281,7 @@ func TestProvenanceRejectsInvalidAssociatedDomains(t *testing.T) {
 	for name, domains := range map[string][]string{
 		"developer mode": {"applinks:example.com?mode=developer"},
 		"unsorted":       {"applinks:b.example.com", "applinks:a.example.com"},
-		"other service":  {"webcredentials:example.com"},
+		"other service":  {"activitycontinuation:example.com"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, expected := provenanceFixture(t)
