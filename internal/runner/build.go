@@ -328,6 +328,9 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 			return err
 		}
 		appPath, err = findApp(filepath.Join(flutterRoot, "build", "ios", "iphoneos"))
+		if err == nil {
+			recordFlutterEntitlements(run, iosRoot, sourceRoot, options.Configuration, appPath)
+		}
 	} else {
 		if options.Framework == FrameworkKMP {
 			if err := makeGradleWrapperExecutable(appRoot); err != nil {

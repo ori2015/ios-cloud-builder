@@ -189,6 +189,25 @@ func recordEntitlementsFromSettings(run executor, iosRoot, sourceRoot string, co
 	}
 }
 
+// recordFlutterEntitlements records the request of a Flutter project. `flutter
+// build ios` runs xcodebuild itself, on the Runner scheme and in its own derived
+// data, so the entitlements file is read from the build settings.
+func recordFlutterEntitlements(run executor, iosRoot, sourceRoot, configuration, appPath string) {
+	workspace, project, err := findXcodeContainer(iosRoot)
+	if err != nil {
+		_, _ = fmt.Fprintln(run.log, "No Xcode project was found to read the project entitlements from.")
+		return
+	}
+	container := []string{"-project", project}
+	if workspace != "" {
+		container = []string{"-workspace", workspace}
+	}
+	if configuration == "" {
+		configuration = "Release"
+	}
+	recordEntitlementsFromSettings(run, iosRoot, sourceRoot, container, "Runner", configuration, appPath)
+}
+
 // takeAssociatedDomainsRequest reads and deletes the request file from an
 // extracted application and returns the sanitised domains. The file is always
 // removed so it can never be signed into the bundle. Problems never fail the
