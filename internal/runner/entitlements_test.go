@@ -20,14 +20,15 @@ const testXcentWithDomains = `<?xml version="1.0" encoding="UTF-8"?>
 </dict></plist>`
 
 func TestSanitizeAssociatedDomains(t *testing.T) {
-	valid := []string{"applinks:example.com", "applinks:app.example.com", "applinks:*.example.com", "applinks:a-b.example.co.uk"}
+	valid := []string{"applinks:example.com", "applinks:app.example.com", "applinks:*.example.com", "applinks:a-b.example.co.uk", "webcredentials:example.com"}
 	kept, dropped := sanitizeAssociatedDomains(valid)
 	if dropped != 0 || len(kept) != len(valid) {
 		t.Fatalf("valid entries rejected: kept=%v dropped=%d", kept, dropped)
 	}
 	for name, value := range map[string]string{
+		"credentials query":   "webcredentials:example.com?mode=developer",
+		"other service":       "activitycontinuation:example.com",
 		"developer mode":      "applinks:example.com?mode=developer",
-		"other service":       "webcredentials:example.com",
 		"wildcard only":       "*",
 		"empty host":          "applinks:",
 		"single label":        "applinks:localhost",
@@ -68,14 +69,14 @@ func TestValidateAssociatedDomainsFailsClosed(t *testing.T) {
 	if err := validateAssociatedDomains(nil); err != nil {
 		t.Fatalf("empty list rejected: %v", err)
 	}
-	if err := validateAssociatedDomains([]string{"applinks:a.example.com", "applinks:b.example.com"}); err != nil {
+	if err := validateAssociatedDomains([]string{"applinks:a.example.com", "applinks:b.example.com", "webcredentials:a.example.com"}); err != nil {
 		t.Fatalf("canonical list rejected: %v", err)
 	}
 	for name, values := range map[string][]string{
 		"invalid":     {"applinks:example.com?mode=developer"},
 		"duplicate":   {"applinks:a.example.com", "applinks:a.example.com"},
 		"unsorted":    {"applinks:b.example.com", "applinks:a.example.com"},
-		"wrong scope": {"webcredentials:example.com"},
+		"wrong scope": {"activitycontinuation:example.com"},
 	} {
 		if err := validateAssociatedDomains(values); err == nil {
 			t.Errorf("%s list accepted", name)
@@ -280,7 +281,7 @@ func TestProvenanceRejectsInvalidAssociatedDomains(t *testing.T) {
 	for name, domains := range map[string][]string{
 		"developer mode": {"applinks:example.com?mode=developer"},
 		"unsorted":       {"applinks:b.example.com", "applinks:a.example.com"},
-		"other service":  {"webcredentials:example.com"},
+		"other service":  {"activitycontinuation:example.com"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, expected := provenanceFixture(t)
