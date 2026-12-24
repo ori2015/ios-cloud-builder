@@ -482,8 +482,8 @@ type signRequest struct {
 	credentials *appleCredentials
 	publisher   *appStoreConnectClient
 	privateLog  io.Writer
-	// associatedDomains are the authenticated, sanitised applinks:<host> entries
-	// from the provenance manifest; see mergeAssociatedDomains.
+	// associatedDomains are the authenticated, sanitised applinks:<host> and
+	// webcredentials:<host> entries from the provenance manifest; see mergeAssociatedDomains.
 	associatedDomains []string
 	icloudServices    []string
 }

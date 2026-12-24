@@ -16,9 +16,10 @@ import (
 
 // Apple provisioning profiles list Associated Domains as the wildcard "*", so
 // the profile alone can never yield an app that declares a concrete
-// "applinks:<host>" entry, and Universal Links then never associate with the
-// app. The project's own entitlements are therefore consulted for exactly this
-// one key, and only for a deliberately narrow value shape.
+// "applinks:<host>" or "webcredentials:<host>" entry, and Universal Links or
+// Password AutoFill then never associate with the app. The project's own
+// entitlements are therefore consulted for exactly this one key, and only for a
+// deliberately narrow value shape.
 //
 // Trust boundary: the request file is produced by untrusted project code. It is
 // parsed and sanitised in the isolated trusted-packaging job, carried to the
@@ -32,14 +33,15 @@ const (
 	associatedDomainsKey        = "com.apple.developer.associated-domains"
 	maxEntitlementsRequestBytes = 64 * 1024
 	maxAssociatedDomains        = 20
-	maxAssociatedDomainLength   = 253 + len("applinks:*.")
+	maxAssociatedDomainLength   = 253 + len("webcredentials:*.")
 )
 
-// applinksDomainPattern accepts only applinks:<hostname> with an optional
-// leading "*." label. Query parameters such as ?mode=developer, other service
-// prefixes, ports, paths and single-label hosts are rejected.
-var applinksDomainPattern = regexp.MustCompile(
-	`^applinks:(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
+// associatedDomainPattern accepts only applinks:<hostname> and
+// webcredentials:<hostname>, each with an optional leading "*." label. Query
+// parameters such as ?mode=developer, other service prefixes, ports, paths and
+// single-label hosts are rejected.
+var associatedDomainPattern = regexp.MustCompile(
+	`^(applinks|webcredentials):(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
 
 // sanitizeAssociatedDomains keeps the valid, de-duplicated entries in a stable
 // order and reports how many were discarded. It never returns the discarded
@@ -47,7 +49,7 @@ var applinksDomainPattern = regexp.MustCompile(
 func sanitizeAssociatedDomains(values []string) (kept []string, dropped int) {
 	seen := make(map[string]bool, len(values))
 	for _, value := range values {
-		if len(value) > maxAssociatedDomainLength || !applinksDomainPattern.MatchString(value) || seen[value] {
+		if len(value) > maxAssociatedDomainLength || !associatedDomainPattern.MatchString(value) || seen[value] {
 			dropped++
 			continue
 		}
