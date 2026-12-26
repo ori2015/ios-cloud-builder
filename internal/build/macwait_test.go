@@ -25,6 +25,8 @@ type fakeRun struct {
 	lag   int
 	// badReads is how many status reads fail first.
 	badReads int
+	// cancels counts cancel requests; each ends the current attempt as cancelled.
+	cancels int
 }
 
 func (f *fakeRun) current() int {
@@ -57,6 +59,20 @@ func (f *fakeRun) RerunFailedJobs(context.Context, string, string, int64) error 
 	}
 	f.reruns++
 	f.lag = f.stale
+	return nil
+}
+
+func (f *fakeRun) CancelWorkflowRun(context.Context, string, string, int64) error {
+	f.cancels++
+	a := &f.attempts[f.current()]
+	a.status, a.conclusion = "completed", "cancelled"
+	jobs := append([]github.Job{}, a.jobs...)
+	for i := range jobs {
+		if jobs[i].Status != "completed" {
+			jobs[i].Status, jobs[i].Conclusion = "completed", "cancelled"
+		}
+	}
+	a.jobs = jobs
 	return nil
 }
 
@@ -130,5 +146,47 @@ func TestWaitSurvivesShortOutages(t *testing.T) {
 	}
 	if _, err := waitOn(&fakeRun{attempts: done, badReads: maxStatusErrors}, time.Minute, time.Minute); err == nil {
 		t.Error("a lasting outage must end the wait")
+	}
+}
+
+func TestWaitAsksForAnotherMacBeforeGitHubGivesUp(t *testing.T) {
+	quickPolls(t)
+	old := macPatience
+	macPatience = 10 * time.Millisecond
+	t.Cleanup(func() { macPatience = old })
+	waiting := fakeAttempt{"queued", "", []github.Job{builtJob, {Name: "sign-and-deploy", Status: "queued"}}}
+	f := &fakeRun{stale: 2, attempts: []fakeAttempt{waiting, waiting, {"completed", "success", []github.Job{builtJob}}}}
+	run, err := waitOn(f, time.Minute, time.Minute)
+	if err != nil || run.Conclusion != "success" || f.reruns != 2 || f.cancels != 2 {
+		t.Fatalf("run = %+v, err = %v, reruns = %d, cancels = %d", run, err, f.reruns, f.cancels)
+	}
+}
+
+func TestWaitDoesNotCancelARunWithAMac(t *testing.T) {
+	quickPolls(t)
+	old := macPatience
+	macPatience = time.Millisecond
+	t.Cleanup(func() { macPatience = old })
+	for name, jobs := range map[string][]github.Job{
+		"working":            {{Name: "build", Status: "in_progress", RunnerName: "mac 1"}},
+		"working and queued": {{Name: "build", Status: "in_progress", RunnerName: "mac 1"}, {Name: "other", Status: "queued"}},
+		"between jobs":       {builtJob},
+	} {
+		f := &fakeRun{attempts: []fakeAttempt{{"in_progress", "", jobs}}}
+		_, _ = waitOn(f, 40*time.Millisecond, 40*time.Millisecond)
+		if f.cancels != 0 {
+			t.Errorf("%s: the run was cancelled", name)
+		}
+	}
+}
+
+func TestStoppedWithoutMacAfterOwnCancel(t *testing.T) {
+	arrived := github.Job{Name: "build", Status: "completed", Conclusion: "cancelled", RunnerName: "mac 1", Steps: []github.JobStep{{Name: "x"}}}
+	run := &github.WorkflowRun{Conclusion: "cancelled"}
+	if !stoppedWithoutMac(run, []github.Job{arrived}, true) {
+		t.Error("a Mac that arrived while the run was cancelled here must be asked for again")
+	}
+	if stoppedWithoutMac(run, []github.Job{arrived}, false) || stoppedWithoutMac(run, []github.Job{brokenJob}, true) {
+		t.Error("a run stopped by someone else, or a real failure, must not be repeated")
 	}
 }

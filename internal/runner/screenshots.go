@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"howett.net/plist"
 )
 
 // Screenshot capture runs the project's Maestro flow on an iPhone simulator and
@@ -22,7 +24,11 @@ import (
 const (
 	screenshotFlowDir   = ".maestro"
 	screenshotFlowFile  = "screenshots.yaml"
-	maxScreenshotImages = 40
+	maxScreenshotImages = 160
+	// extraFlowPattern names further flows beside the main one. They run one after another on the same
+	// build and simulator, each from a fresh install, so one compile and one boot serve several checks.
+	extraFlowPattern   = "screenshots-*.yaml"
+	maxScreenshotFlows = 8
 	// screenshotMediaDir, next to the flow, holds photos and videos added to the
 	// simulator's library before the flow runs (for apps that import from Photos).
 	screenshotMediaDir = "media"
@@ -94,6 +100,10 @@ func overrideStatusBar(run executor, dir, udid string) {
 // still encrypted and returned — instead of GitHub cancelling the job and losing both.
 var maestroAttemptBudget = 25 * time.Minute
 
+// maestroFlowsBudget bounds all flows of a run together, for the same reason. A flow that would start
+// after it is reported as not run.
+var maestroFlowsBudget = 55 * time.Minute
+
 func runMaestroAttempt(maestro executor, dir string, args []string) ([]byte, error, bool) {
 	return runMaestroAttemptWith(maestro, dir, "maestro", args)
 }
@@ -144,8 +154,22 @@ func screenshotMedia(sourceRoot, flow string) ([]string, error) {
 	return files, nil
 }
 
+// usesFaceID reports whether the app may ask for Face ID; iOS requires this text of every app that does.
+func usesFaceID(appPath string) bool {
+	data, err := readBoundedRegularFile(filepath.Join(appPath, "Info.plist"), 4*1024*1024)
+	if err != nil {
+		return true
+	}
+	var info struct {
+		Reason string `plist:"NSFaceIDUsageDescription"`
+	}
+	_, err = plist.Unmarshal(data, &info)
+	return err != nil || info.Reason != ""
+}
+
 // approveFaceIDWhileRunning enrolls Face ID on the simulator and keeps answering any Face ID
-// prompt with a match until stop is called. A match with no prompt on screen does nothing, so
+// prompt with a match until stop is called. Each answer starts several processes, so it is only
+// for apps that use Face ID. A match with no prompt on screen does nothing, so
 // apps that never ask are unaffected. This only drives the simulator; app code is unchanged.
 func approveFaceIDWhileRunning(run executor, dir, udid string) (stop func()) {
 	_ = run.run(dir, "xcrun", "simctl", "spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", "1")
@@ -190,6 +214,85 @@ func screenshotFlow(sourceRoot, appRoot string) (string, error) {
 		return resolved, nil
 	}
 	return "", fmt.Errorf("no screenshot flow: add %s/%s next to the app (a Maestro flow that uses takeScreenshot)", screenshotFlowDir, screenshotFlowFile)
+}
+
+// screenshotFlows returns the main flow followed by the extra flows beside it, in name order.
+func screenshotFlows(sourceRoot, appRoot string) ([]string, error) {
+	main, err := screenshotFlow(sourceRoot, appRoot)
+	if err != nil {
+		return nil, err
+	}
+	extra, err := filepath.Glob(filepath.Join(filepath.Dir(main), extraFlowPattern))
+	if err != nil {
+		return nil, fmt.Errorf("list screenshot flows: %w", err)
+	}
+	sort.Strings(extra)
+	flows := []string{main}
+	for _, path := range extra {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || !pathWithin(sourceRoot, resolved) {
+			return nil, fmt.Errorf("a screenshot flow points outside the checkout")
+		}
+		flows = append(flows, resolved)
+	}
+	if len(flows) > maxScreenshotFlows {
+		return nil, fmt.Errorf("%d screenshot flows; the limit is %d", len(flows), maxScreenshotFlows)
+	}
+	return flows, nil
+}
+
+// flowName is the flow's file name without its extension; it only appears in the private log.
+func flowName(flow string) string {
+	return strings.TrimSuffix(filepath.Base(flow), filepath.Ext(flow))
+}
+
+// runScreenshotFlows runs every flow, also after one failed, and writes each flow's result to the private
+// log ("[flow] <name>: ok" or "[flow] <name>: FAILED"). prepare runs before every flow but the first.
+func runScreenshotFlows(maestro executor, dir, udid, output string, flows []string, prepare func() error) error {
+	deadline := time.Now().Add(maestroFlowsBudget)
+	failed := 0
+	for i, flow := range flows {
+		name, started := flowName(flow), time.Now()
+		var err error
+		switch {
+		case i > 0 && !started.Before(deadline):
+			err = fmt.Errorf("not run: the flows before it used the time of this run")
+		case i > 0:
+			err = prepare()
+		}
+		if err == nil {
+			ctx, cancel := context.WithDeadline(maestro.ctx, deadline)
+			attempt := maestro
+			attempt.ctx = ctx
+			err = runMaestroFlow(attempt, dir, udid, filepath.Join(output, name), flow)
+			cancel()
+		}
+		result := "ok"
+		if err != nil {
+			failed++
+			result = "FAILED (" + err.Error() + ")"
+		}
+		fmt.Fprintf(maestro.log, "\n[flow] %s: %s after %s\n", name, result, time.Since(started).Round(time.Second))
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d flows failed", failed, len(flows))
+	}
+	return nil
+}
+
+// reinstallApp gives the next flow the app as after a first install: no data and no saved sign-in.
+func reinstallApp(run executor, dir, udid, bundleID, appPath string) error {
+	if bundleID == "" {
+		return fmt.Errorf("the app has no bundle identifier")
+	}
+	_ = run.run(dir, "xcrun", "simctl", "terminate", udid, bundleID)
+	if err := run.run(dir, "xcrun", "simctl", "uninstall", udid, bundleID); err != nil {
+		return err
+	}
+	if err := run.run(dir, "xcrun", "simctl", "keychain", udid, "reset"); err != nil {
+		return err
+	}
+	return run.run(dir, "xcrun", "simctl", "install", udid, appPath)
 }
 
 // pickScreenshotSimulator prefers the newest-runtime iPhone "Pro Max", then any iPhone.
@@ -311,7 +414,7 @@ func buildXcodeForSimulator(run executor, options *BuildOptions, iosRoot, worksp
 	// uses CloudKit traps on launch ("your process must have a com.apple.developer.icloud-services
 	// entitlement"). Projects that cannot sign locally fall back to the unsigned build.
 	if err := run.run(iosRoot, "xcodebuild", simulatorBuildArgs(workspace, project, scheme, options.Configuration, derivedData, true)...); err != nil {
-		fmt.Fprintln(run.log, "\nSign-to-run-locally simulator build failed; building unsigned (entitlements will be missing).")
+		fmt.Fprintln(run.log, "\nSign-to-run-locally simulator build failed; building unsigned for all processors (entitlements will be missing).")
 		_ = os.RemoveAll(derivedData)
 		if err := run.run(iosRoot, "xcodebuild", simulatorBuildArgs(workspace, project, scheme, options.Configuration, derivedData, false)...); err != nil {
 			return "", err
@@ -344,6 +447,9 @@ func simulatorBuildArgs(workspace, project, scheme, configuration, derivedData s
 			"PROVISIONING_PROFILE_SPECIFIER=",
 			"PROVISIONING_PROFILE=",
 			"CODE_SIGNING_REQUIRED=NO",
+			// The runners and their simulators are Apple silicon. A Release build would otherwise compile
+			// everything a second time for Intel; the fallback below keeps the project's own choice.
+			"ARCHS=arm64",
 		)
 	} else {
 		args = append(args, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO")
@@ -351,10 +457,10 @@ func simulatorBuildArgs(workspace, project, scheme, configuration, derivedData s
 	return append(args, "COMPILER_INDEX_STORE_ENABLE=NO", "build")
 }
 
-// captureScreenshots installs the simulator app, runs the Maestro flow and packs the PNGs
+// captureScreenshots installs the simulator app, runs the Maestro flows and packs the PNGs
 // it produced into a zip at outputPath (the encrypted "IPA" slot of the artifact).
-func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, outputPath string) error {
-	media, err := screenshotMedia(sourceRoot, flow)
+func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, flows []string, outputPath string) error {
+	media, err := screenshotMedia(sourceRoot, flows[0])
 	if err != nil {
 		return err
 	}
@@ -368,6 +474,8 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 	}
 	fmt.Fprintf(run.log, "Capturing screenshots on %s (iOS %s)\n", sim.Name, sim.Runtime)
 	dir := filepath.Dir(appPath)
+	slimSimulator(run, sim.UDID, hasAppExtensions(appPath))
+	quietHost(run, dir)
 	_ = run.run(dir, "xcrun", "simctl", "boot", sim.UDID)
 	if err := run.run(dir, "xcrun", "simctl", "bootstatus", sim.UDID, "-b"); err != nil {
 		return err
@@ -380,8 +488,8 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 	overrideStatusBar(run, dir, sim.UDID)
 	// Apple silicon simulators need at least an ad hoc signature; the build ran without signing.
 	_ = run.run(dir, "/usr/bin/codesign", "--force", "--deep", "--sign", "-", appPath)
+	bundleID, _, _ := readAppMetadata(filepath.Join(appPath, "Info.plist"))
 	if entitlements != "" {
-		bundleID, _, _ := readAppMetadata(filepath.Join(appPath, "Info.plist"))
 		if resolved, err := resolvedSimulatorEntitlements(entitlements, bundleID, filepath.Dir(outputPath)); err == nil {
 			// Re-sign the app itself (frameworks keep the signature above) with its entitlements.
 			_ = run.run(dir, "/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", resolved, appPath)
@@ -412,8 +520,13 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 	// per-step debug screenshots go elsewhere in that folder and are not returned.
 	output := filepath.Join(shots, "maestro-output")
 	warmUpSystemApps(run, dir, sim.UDID)
-	stopFaceID := approveFaceIDWhileRunning(run, dir, sim.UDID)
-	flowErr := runMaestroFlow(maestro, shots, sim.UDID, output, flow)
+	stopFaceID := func() {}
+	if usesFaceID(appPath) {
+		stopFaceID = approveFaceIDWhileRunning(run, dir, sim.UDID)
+	}
+	flowErr := runScreenshotFlows(maestro, shots, sim.UDID, output, flows, func() error {
+		return reinstallApp(run, dir, sim.UDID, bundleID, appPath)
+	})
 	stopFaceID()
 	if home, err := os.UserHomeDir(); err == nil {
 		appendCrashReports(run.log, filepath.Join(home, "Library", "Logs", "DiagnosticReports"),
@@ -427,7 +540,6 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 		return fmt.Errorf("the screenshot flow took %d screenshots; the limit is %d", len(images), maxScreenshotImages)
 	}
 	if flowErr != nil {
-		bundleID, _, _ := readAppMetadata(filepath.Join(appPath, "Info.plist"))
 		appendSimulatorAppLog(run, dir, sim.UDID, filepath.Base(strings.TrimSuffix(appPath, ".app")), bundleID)
 		appendConsoleLaunch(run, dir, sim.UDID, bundleID)
 		// A failed required step fails the run. What was captured, plus Maestro's own failure
@@ -438,7 +550,9 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 		}
 		fmt.Fprintf(run.log, "\nScreenshot flow failed (%v); returning %d images for diagnosis.\n", flowErr, len(images))
 	}
-	// Pack only the collected screenshots, flat, under their own names.
+	// Pack only the collected screenshots, flat, under their own names. Two flows that used one name
+	// must not hide each other's picture.
+	seen := map[string]bool{}
 	packed := filepath.Join(shots, "packed")
 	if err := os.Mkdir(packed, 0700); err != nil {
 		return fmt.Errorf("prepare screenshot archive")
@@ -452,6 +566,10 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements, flow, o
 		if filepath.Base(filepath.Dir(image)) == "screenshots" {
 			name = "debug_" + name
 		}
+		for base, n := name, 2; seen[name]; n++ {
+			name = strings.TrimSuffix(base, filepath.Ext(base)) + "_" + strconv.Itoa(n) + filepath.Ext(base)
+		}
+		seen[name] = true
 		if err := os.WriteFile(filepath.Join(packed, name), data, 0600); err != nil {
 			return fmt.Errorf("stage screenshot: %w", err)
 		}

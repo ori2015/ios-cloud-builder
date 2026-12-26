@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/MobAI-App/ios-builder/internal/projectdetect"
 )
@@ -155,10 +156,22 @@ func (e executor) run(dir, program string, args ...string) error {
 	cmd.Env = e.env
 	cmd.Stdout = e.log
 	cmd.Stderr = e.log
+	defer e.logDuration(time.Now(), program, args)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s failed: %w", filepath.Base(program), err)
 	}
 	return nil
+}
+
+// logDuration records in the private log how long a command took, so a slow run shows where its time went.
+func (e executor) logDuration(started time.Time, program string, args []string) {
+	name := filepath.Base(program)
+	for _, arg := range args[:min(len(args), 2)] {
+		if !strings.ContainsAny(arg, "/=") && !strings.HasPrefix(arg, "-") {
+			name += " " + arg
+		}
+	}
+	fmt.Fprintf(e.log, "\n[time] %s took %s, ended %s\n", name, time.Since(started).Round(100*time.Millisecond), time.Now().UTC().Format("15:04:05"))
 }
 
 // runCollect is run that also returns the combined output, even on failure.
@@ -170,6 +183,7 @@ func (e executor) runCollect(dir, program string, args ...string) ([]byte, error
 	var output bytes.Buffer
 	cmd.Stdout = io.MultiWriter(e.log, &output)
 	cmd.Stderr = io.MultiWriter(e.log, &output)
+	defer e.logDuration(time.Now(), program, args)
 	if err := cmd.Run(); err != nil {
 		return output.Bytes(), fmt.Errorf("%s failed: %w", filepath.Base(program), err)
 	}
@@ -184,8 +198,10 @@ func (e executor) capture(dir, program string, args ...string) ([]byte, error) {
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = e.log
+	started := time.Now()
 	err := cmd.Run()
 	_, _ = e.log.Write(output.Bytes())
+	e.logDuration(started, program, args)
 	if err != nil {
 		return nil, fmt.Errorf("%s failed: %w", filepath.Base(program), err)
 	}
@@ -297,11 +313,14 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 		return fmt.Errorf("simulator tests are supported for native Xcode and XcodeGen projects only")
 	}
 	var appPath string
-	var flow string
+	var flows []string
 	if options.Screenshots {
-		if flow, err = screenshotFlow(sourceRoot, appRoot); err != nil {
+		if flows, err = screenshotFlows(sourceRoot, appRoot); err != nil {
 			return err
 		}
+	}
+	if options.Screenshots || options.RunTests {
+		defer recordLoad(run)()
 	}
 	if options.Framework == FrameworkFlutter {
 		flutterRoot := appRoot
@@ -318,7 +337,7 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 				return err
 			}
 			entitlements := simulatorEntitlements(run, iosRoot, sourceRoot, "", "", "Runner", "Debug")
-			return captureScreenshots(run, sourceRoot, simApp, entitlements, flow, options.IPAPath)
+			return captureScreenshots(run, sourceRoot, simApp, entitlements, flows, options.IPAPath)
 		}
 		mode := "--release"
 		if options.Configuration == "Debug" {
@@ -370,7 +389,7 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 				return err
 			}
 			entitlements := simulatorEntitlements(run, iosRoot, sourceRoot, workspace, project, scheme, options.Configuration)
-			return captureScreenshots(run, sourceRoot, simApp, entitlements, flow, options.IPAPath)
+			return captureScreenshots(run, sourceRoot, simApp, entitlements, flows, options.IPAPath)
 		}
 		args := make([]string, 0, 20)
 		if workspace != "" {
@@ -565,7 +584,9 @@ func ensureXcodeContainer(run executor, iosRoot string) (workspace, project stri
 	if !hasXcodeGenManifest(iosRoot) {
 		return "", "", err
 	}
-	if err := run.run(iosRoot, "brew", "install", "xcodegen"); err != nil {
+	brew := run
+	brew.env = append(append([]string{}, run.env...), "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_INSTALL_CLEANUP=1", "HOMEBREW_NO_ANALYTICS=1")
+	if err := brew.run(iosRoot, "brew", "install", "xcodegen"); err != nil {
 		return "", "", err
 	}
 	if err := run.run(iosRoot, "xcodegen", "generate"); err != nil {
