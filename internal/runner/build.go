@@ -319,16 +319,6 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 			return err
 		}
 	}
-	var boot *simulatorBoot
-	switch {
-	case options.Screenshots:
-		boot = startSimulator(run, iosRoot, pickScreenshotSimulator, prepareScreenshotSimulator(iosRoot))
-	case options.RunTests:
-		boot = startSimulator(run, iosRoot, pickSimulator, nil)
-	}
-	if boot != nil {
-		defer boot.stop()
-	}
 	if options.Framework == FrameworkFlutter {
 		flutterRoot := appRoot
 		if output, err := run.runCollect(flutterRoot, "flutter", "pub", "get"); err != nil {
@@ -344,7 +334,7 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 				return err
 			}
 			entitlements := simulatorEntitlements(run, iosRoot, sourceRoot, "", "", "Runner", "Debug")
-			return captureScreenshots(run, boot, sourceRoot, simApp, entitlements, flows, options.IPAPath)
+			return captureScreenshots(run, sourceRoot, simApp, entitlements, flows, options.IPAPath)
 		}
 		mode := "--release"
 		if options.Configuration == "Debug" {
@@ -388,7 +378,7 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 		_ = os.RemoveAll(derivedData)
 		defer func() { _ = os.RemoveAll(derivedData) }()
 		if options.RunTests {
-			return runSimulatorTests(run, boot, iosRoot, workspace, project, scheme, derivedData)
+			return runSimulatorTests(run, iosRoot, workspace, project, scheme, derivedData)
 		}
 		if options.Screenshots {
 			simApp, err := buildForSimulator(run, options, appRoot, iosRoot, workspace, project, scheme, derivedData)
@@ -396,7 +386,7 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 				return err
 			}
 			entitlements := simulatorEntitlements(run, iosRoot, sourceRoot, workspace, project, scheme, options.Configuration)
-			return captureScreenshots(run, boot, sourceRoot, simApp, entitlements, flows, options.IPAPath)
+			return captureScreenshots(run, sourceRoot, simApp, entitlements, flows, options.IPAPath)
 		}
 		args := make([]string, 0, 20)
 		if workspace != "" {
