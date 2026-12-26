@@ -45,7 +45,7 @@ func TestSlimSimulatorWritesTheListOnce(t *testing.T) {
 func TestSlimSimulatorKeepsWhatAppsCall(t *testing.T) {
 	needed := map[string]bool{}
 	for _, name := range []string{"cloudd", "akd", "apsd", "storekitd", "assetsd", "contactsd", "calaccessd", "remindd", "healthd", "homed",
-		"weatherd", "navd", "searchd", "corespotlightservice", "liveactivitiesd", "linkd", "swcd", "passd", "mobileassetd", "sharingd",
+		"weatherd", "navd", "searchd", "corespotlightservice", "liveactivitiesd", "linkd", "swcd", "passd", "mobileassetd", "sharingd", //nolint:misspell // service names
 		"MapKit.SnapshotService", "mediaanalysisd.service", "devicecheckd", "gamed", "assistantd", "corespeechd", "modelmanagerd"} {
 		needed["com.apple."+name] = true
 	}

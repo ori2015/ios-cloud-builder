@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -333,7 +334,7 @@ func TestOneFailedFlowDoesNotStopTheOthers(t *testing.T) {
 	prepared := 0
 	err := runScreenshotFlows(run, t.TempDir(), "UDID", t.TempDir(), []string{"first.yaml", "second.yaml", "third.yaml"},
 		func() error { prepared++; return nil })
-	log := run.log.(*strings.Builder).String()
+	log := fmt.Sprint(run.log)
 	if err == nil || err.Error() != "1 of 3 flows failed" || prepared != 2 {
 		t.Fatalf("err = %v, prepared = %d\n%s", err, prepared, log)
 	}
@@ -350,7 +351,7 @@ func TestFlowsAfterTheBudgetAreReportedAsNotRun(t *testing.T) {
 	maestroFlowsBudget = 0
 	defer func() { maestroFlowsBudget = old }()
 	err := runScreenshotFlows(run, t.TempDir(), "UDID", t.TempDir(), []string{"first.yaml", "second.yaml"}, func() error { return nil })
-	if log := run.log.(*strings.Builder).String(); err == nil || !strings.Contains(log, "[flow] second: FAILED (not run") {
+	if log := fmt.Sprint(run.log); err == nil || !strings.Contains(log, "[flow] second: FAILED (not run") {
 		t.Fatalf("err = %v\n%s", err, log)
 	}
 }
