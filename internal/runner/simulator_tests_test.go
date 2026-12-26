@@ -70,3 +70,14 @@ func TestTestsReachedExecution(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceErrorPattern(t *testing.T) {
+	if !sourceErrorPattern.MatchString("note: x\n/a/b c/View.swift:12:5: error: cannot find 'x' in scope\n") {
+		t.Error("a compiler error was not recognized")
+	}
+	for _, other := range []string{"xcodebuild: error: Unable to find a destination", "/a/View.swift:12:5: warning: unused"} {
+		if sourceErrorPattern.MatchString(other) {
+			t.Errorf("%q is not a source error", other)
+		}
+	}
+}

@@ -398,7 +398,7 @@ func buildXcodeForSimulator(run executor, options *BuildOptions, iosRoot, worksp
 	// uses CloudKit traps on launch ("your process must have a com.apple.developer.icloud-services
 	// entitlement"). Projects that cannot sign locally fall back to the unsigned build.
 	if err := run.run(iosRoot, "xcodebuild", simulatorBuildArgs(workspace, project, scheme, options.Configuration, derivedData, true)...); err != nil {
-		fmt.Fprintln(run.log, "\nSign-to-run-locally simulator build failed; building unsigned (entitlements will be missing).")
+		fmt.Fprintln(run.log, "\nSign-to-run-locally simulator build failed; building unsigned for all processors (entitlements will be missing).")
 		_ = os.RemoveAll(derivedData)
 		if err := run.run(iosRoot, "xcodebuild", simulatorBuildArgs(workspace, project, scheme, options.Configuration, derivedData, false)...); err != nil {
 			return "", err
@@ -431,6 +431,9 @@ func simulatorBuildArgs(workspace, project, scheme, configuration, derivedData s
 			"PROVISIONING_PROFILE_SPECIFIER=",
 			"PROVISIONING_PROFILE=",
 			"CODE_SIGNING_REQUIRED=NO",
+			// The runners and their simulators are Apple silicon. A Release build would otherwise compile
+			// everything a second time for Intel; the fallback below keeps the project's own choice.
+			"ARCHS=arm64",
 		)
 	} else {
 		args = append(args, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO")

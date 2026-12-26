@@ -319,6 +319,9 @@ func buildUnsigned(ctx context.Context, options *BuildOptions, privateLog io.Wri
 			return err
 		}
 	}
+	if options.Screenshots || options.RunTests {
+		defer recordLoad(run)()
+	}
 	if options.Framework == FrameworkFlutter {
 		flutterRoot := appRoot
 		if output, err := run.runCollect(flutterRoot, "flutter", "pub", "get"); err != nil {
@@ -581,7 +584,9 @@ func ensureXcodeContainer(run executor, iosRoot string) (workspace, project stri
 	if !hasXcodeGenManifest(iosRoot) {
 		return "", "", err
 	}
-	if err := run.run(iosRoot, "brew", "install", "xcodegen"); err != nil {
+	brew := run
+	brew.env = append(append([]string{}, run.env...), "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_INSTALL_CLEANUP=1", "HOMEBREW_NO_ANALYTICS=1")
+	if err := brew.run(iosRoot, "brew", "install", "xcodegen"); err != nil {
 		return "", "", err
 	}
 	if err := run.run(iosRoot, "xcodegen", "generate"); err != nil {

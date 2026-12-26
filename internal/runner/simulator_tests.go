@@ -18,6 +18,9 @@ type simulatorChoice struct {
 
 var runtimeKeyPattern = regexp.MustCompile(`SimRuntime\.iOS-(\d+)-(\d+)$`)
 
+// sourceErrorPattern is a compiler error with a place in a source file.
+var sourceErrorPattern = regexp.MustCompile(`(?m)^/\S.*\.(?:swift|m|mm|c|cc|cpp|h):\d+:\d+: (?:fatal )?error: `)
+
 // pickSimulator chooses an available iPhone on the newest installed iOS runtime from
 // `xcrun simctl list devices available -j` output.
 func pickSimulator(listJSON []byte) (simulatorChoice, error) {
@@ -78,10 +81,6 @@ func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derive
 		return err
 	}
 	fmt.Fprintf(run.log, "Running tests on %s (iOS %s)\n", sim.Name, sim.Runtime)
-	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner;
-	// boot first (errors ignored: it may already be booted) and wait until it is ready.
-	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
-	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
 	args := []string{}
 	if workspace != "" {
 		args = append(args, "-workspace", workspace)
@@ -98,7 +97,25 @@ func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derive
 		"COMPILER_INDEX_STORE_ENABLE=NO",
 		"test",
 	)
-	output, err := run.runCollect(iosRoot, "xcodebuild", args...)
+	// Compile before the simulator boots: a fresh one keeps a small hosted Mac busy for minutes, which slows a
+	// build beside it several times over. A source error ends the run here; any other failure is left to the
+	// test command below, which builds whatever is missing.
+	compile := append(filterDestinationArgs(args), "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derivedData,
+		"ARCHS=arm64", "IPHONEOS_DEPLOYMENT_TARGET="+sim.Runtime, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO",
+		"COMPILER_INDEX_STORE_ENABLE=NO", "build-for-testing")
+	output, err := run.runCollect(iosRoot, "xcodebuild", compile...)
+	if err != nil && sourceErrorPattern.Match(output) {
+		return fmt.Errorf("the app or its tests do not compile (see the private log): %w", err)
+	}
+	compiled := err == nil
+	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner;
+	// boot first (errors ignored: it may already be booted) and wait until it is ready.
+	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
+	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
+	if compiled {
+		args = append(args[:len(args)-1], "ARCHS=arm64", "test")
+	}
+	output, err = run.runCollect(iosRoot, "xcodebuild", args...)
 	if err == nil {
 		return nil
 	}
