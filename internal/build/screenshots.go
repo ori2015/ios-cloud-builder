@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxScreenshotFiles = 40
+	maxScreenshotFiles = 160
 	maxScreenshotBytes = 20 << 20
 )
 

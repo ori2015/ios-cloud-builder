@@ -291,3 +291,77 @@ func TestSystemAppsToWarmCoverBothPickers(t *testing.T) {
 		}
 	}
 }
+
+func TestScreenshotFlowsListsExtraFlowsInOrder(t *testing.T) {
+	source, _ := filepath.EvalSymlinks(t.TempDir())
+	dir := filepath.Join(source, ".maestro")
+	_ = os.MkdirAll(dir, 0700)
+	for _, name := range []string{"screenshots.yaml", "screenshots-tickets.yaml", "screenshots-offline.yaml", "other.yaml"} {
+		_ = os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600)
+	}
+	got, err := screenshotFlows(source, source)
+	var names []string
+	for _, flow := range got {
+		names = append(names, flowName(flow))
+	}
+	if err != nil || strings.Join(names, " ") != "screenshots screenshots-offline screenshots-tickets" {
+		t.Fatalf("got %v, %v", names, err)
+	}
+	outside := filepath.Join(t.TempDir(), "x.yaml")
+	_ = os.WriteFile(outside, []byte("x"), 0600)
+	_ = os.Symlink(outside, filepath.Join(dir, "screenshots-z.yaml"))
+	if _, err := screenshotFlows(source, source); err == nil {
+		t.Fatal("an extra flow outside the checkout was accepted")
+	}
+}
+
+// fakeMaestro fails the flow named in failing and passes the others.
+func fakeMaestro(t *testing.T, failing string) executor {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fixtures are POSIX-specific")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\necho \"ran $last\"\ncase \"$last\" in *" + failing + "*) echo 'Tap on x... FAILED'; exit 1;; esac\n"
+	_ = os.WriteFile(filepath.Join(bin, "maestro"), []byte(script), 0700)
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	return executor{ctx: context.Background(), env: []string{"PATH=" + bin + ":/usr/bin:/bin"}, log: &strings.Builder{}}
+}
+
+func TestOneFailedFlowDoesNotStopTheOthers(t *testing.T) {
+	run := fakeMaestro(t, "second")
+	prepared := 0
+	err := runScreenshotFlows(run, t.TempDir(), "UDID", t.TempDir(), []string{"first.yaml", "second.yaml", "third.yaml"},
+		func() error { prepared++; return nil })
+	log := run.log.(*strings.Builder).String()
+	if err == nil || err.Error() != "1 of 3 flows failed" || prepared != 2 {
+		t.Fatalf("err = %v, prepared = %d\n%s", err, prepared, log)
+	}
+	for _, want := range []string{"[flow] first: ok", "[flow] second: FAILED", "[flow] third: ok"} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("missing %q in\n%s", want, log)
+		}
+	}
+}
+
+func TestFlowsAfterTheBudgetAreReportedAsNotRun(t *testing.T) {
+	run := fakeMaestro(t, "none")
+	old := maestroFlowsBudget
+	maestroFlowsBudget = 0
+	defer func() { maestroFlowsBudget = old }()
+	err := runScreenshotFlows(run, t.TempDir(), "UDID", t.TempDir(), []string{"first.yaml", "second.yaml"}, func() error { return nil })
+	if log := run.log.(*strings.Builder).String(); err == nil || !strings.Contains(log, "[flow] second: FAILED (not run") {
+		t.Fatalf("err = %v\n%s", err, log)
+	}
+}
+
+func TestCommandsRecordTheirDuration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX program")
+	}
+	var log strings.Builder
+	run := executor{ctx: context.Background(), env: os.Environ(), log: &log}
+	if err := run.run(t.TempDir(), "sleep", "0"); err != nil || !strings.Contains(log.String(), "[time] sleep 0 took ") {
+		t.Fatalf("err = %v, log = %q", err, log.String())
+	}
+}
