@@ -40,7 +40,6 @@ func recordLoad(run executor) (stop func()) {
 		cancel()
 		<-done
 		_, _ = fmt.Fprintf(run.log, "\n%s", samples.Bytes())
-		_ = run.run("/", "top", "-l", "1", "-n", "60", "-o", "mem", "-stats", "command,mem,time")
 	}
 }
 
