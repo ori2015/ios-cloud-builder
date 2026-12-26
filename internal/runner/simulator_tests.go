@@ -110,6 +110,7 @@ func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derive
 	compiled := err == nil
 	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner;
 	// boot first (errors ignored: it may already be booted) and wait until it is ready.
+	slimSimulator(run, sim.UDID, true)
 	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
 	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
 	if compiled {
