@@ -15,3 +15,14 @@ func TestLoadSummaryKeepsTheLastSample(t *testing.T) {
 		t.Fatal("no sample must give no line")
 	}
 }
+
+func TestBusiestSimulatorApp(t *testing.T) {
+	const apps = "/Users/x/Library/Developer/CoreSimulator/Devices/U/data/Containers/Bundle/Application/A/"
+	ps := " 10 99.0 /usr/libexec/logd\n 11 95.0 " + apps + "maestro-driver-iosUITests-Runner.app/maestro-driver-iosUITests-Runner\n 12 80.5 " + apps + "My App.app/My App\n"
+	if pid, cpu := busiestSimulatorApp([]byte(ps)); pid != 12 || cpu != 80.5 {
+		t.Fatalf("pid=%d cpu=%v", pid, cpu)
+	}
+	if pid, _ := busiestSimulatorApp([]byte(" 12 20.0 " + apps + "App.app/App\n")); pid != 0 {
+		t.Fatal("an app at rest was reported")
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +19,7 @@ const loadSampleEvery = 30 * time.Second
 func recordLoad(run executor) (stop func()) {
 	ctx, cancel := context.WithCancel(run.ctx)
 	var samples bytes.Buffer
+	stuck := stuckAppFinder{}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -29,6 +32,7 @@ func recordLoad(run executor) (stop func()) {
 					fmt.Fprintf(&samples, "[load] %s %s\n", time.Now().UTC().Format("15:04:05"), line)
 				}
 			}
+			stuck.look(ctx, run.env, &samples)
 			select {
 			case <-ctx.Done():
 				return
@@ -63,4 +67,65 @@ func loadSummary(output []byte) string {
 		}
 	}
 	return string(bytes.Join(parts, []byte(" | ")))
+}
+
+const (
+	// stuckAppCPU is far above what a screen at rest uses, also beside a busy simulator.
+	stuckAppCPU       = 50.0
+	maxStuckReports   = 3
+	maxStuckReportLen = 200_000
+)
+
+// stuckAppFinder notices an app that keeps a processor busy through several samples in a row. An app that
+// redraws without end looks right in a picture and only makes a check fail or crawl; the call stack shows why.
+type stuckAppFinder struct {
+	pid, streak, reports int
+}
+
+func (f *stuckAppFinder) look(ctx context.Context, env []string, log *bytes.Buffer) {
+	cmd := exec.CommandContext(ctx, "ps", "-Aro", "pid=,pcpu=,comm=")
+	cmd.Env = env
+	output, err := cmd.Output()
+	if err != nil {
+		return
+	}
+	pid, cpu := busiestSimulatorApp(output)
+	if pid == 0 || pid != f.pid {
+		f.pid, f.streak = pid, 0
+	}
+	if pid == 0 {
+		return
+	}
+	f.streak++
+	if f.streak < 3 || f.reports >= maxStuckReports {
+		return
+	}
+	f.streak = 0
+	f.reports++
+	fmt.Fprintf(log, "[stuck] the app has used a processor through three samples (now %.0f%%); its call stack:\n", cpu)
+	sample := exec.CommandContext(ctx, "sample", strconv.Itoa(pid), "3", "-mayDie", "-file", "/dev/stdout")
+	sample.Env = env
+	stack, _ := sample.Output()
+	log.Write(stack[:min(len(stack), maxStuckReportLen)])
+	log.WriteString("\n[stuck] end of call stack\n")
+}
+
+// busiestSimulatorApp finds the installed simulator app (not a system one) above the threshold in ps output
+// that is sorted by CPU.
+func busiestSimulatorApp(ps []byte) (pid int, cpu float64) {
+	for _, line := range strings.Split(string(ps), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || !strings.Contains(line, "/CoreSimulator/Devices/") ||
+			!strings.Contains(line, "/data/Containers/Bundle/Application/") || strings.Contains(line, "UITests-Runner") ||
+			strings.Contains(line, "maestro-driver") {
+			continue
+		}
+		pid, _ = strconv.Atoi(fields[0])
+		cpu, _ = strconv.ParseFloat(fields[1], 64)
+		if cpu < stuckAppCPU {
+			return 0, 0
+		}
+		return pid, cpu
+	}
+	return 0, 0
 }
