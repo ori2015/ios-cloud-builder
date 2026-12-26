@@ -68,20 +68,14 @@ func pickSimulator(listJSON []byte) (simulatorChoice, error) {
 // runSimulatorTests runs the project's unit tests on the newest installed simulator. The
 // deployment target is lowered to that runtime so projects targeting a newer OS than the
 // runner's Xcode ships can still execute their tests; this affects only this test build.
-func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derivedData string) error {
-	list, err := run.capture(iosRoot, "xcrun", "simctl", "list", "devices", "available", "-j")
-	if err != nil {
-		return fmt.Errorf("list simulators: %w", err)
-	}
-	sim, err := pickSimulator(list)
-	if err != nil {
+func runSimulatorTests(run executor, boot *simulatorBoot, iosRoot, workspace, project, scheme, derivedData string) error {
+	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner,
+	// so it starts after the boot. A simulator that did not get ready is still tried: xcodebuild reports why.
+	sim, err := boot.wait(run)
+	if err != nil && sim.UDID == "" {
 		return err
 	}
 	fmt.Fprintf(run.log, "Running tests on %s (iOS %s)\n", sim.Name, sim.Runtime)
-	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner;
-	// boot first (errors ignored: it may already be booted) and wait until it is ready.
-	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
-	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
 	args := []string{}
 	if workspace != "" {
 		args = append(args, "-workspace", workspace)

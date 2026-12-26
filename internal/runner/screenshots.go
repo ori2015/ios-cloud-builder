@@ -440,31 +440,17 @@ func simulatorBuildArgs(workspace, project, scheme, configuration, derivedData s
 
 // captureScreenshots installs the simulator app, runs the Maestro flows and packs the PNGs
 // it produced into a zip at outputPath (the encrypted "IPA" slot of the artifact).
-func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, flows []string, outputPath string) error {
+func captureScreenshots(run executor, boot *simulatorBoot, sourceRoot, appPath, entitlements string, flows []string, outputPath string) error {
 	media, err := screenshotMedia(sourceRoot, flows[0])
 	if err != nil {
 		return err
 	}
-	list, err := run.capture(filepath.Dir(appPath), "xcrun", "simctl", "list", "devices", "available", "-j")
-	if err != nil {
-		return fmt.Errorf("list simulators: %w", err)
-	}
-	sim, err := pickScreenshotSimulator(list)
+	sim, err := boot.wait(run)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(run.log, "Capturing screenshots on %s (iOS %s)\n", sim.Name, sim.Runtime)
 	dir := filepath.Dir(appPath)
-	_ = run.run(dir, "xcrun", "simctl", "boot", sim.UDID)
-	if err := run.run(dir, "xcrun", "simctl", "bootstatus", sim.UDID, "-b"); err != nil {
-		return err
-	}
-	// One-time system tips (the QuickPath "slide to type" sheet) would cover the app in a screenshot;
-	// mark them as already shown on this throwaway simulator.
-	for _, key := range simulatorTipsShown {
-		_ = run.run(dir, "xcrun", "simctl", "spawn", sim.UDID, "defaults", "write", "com.apple.Preferences", key, "-bool", "true")
-	}
-	overrideStatusBar(run, dir, sim.UDID)
 	// Apple silicon simulators need at least an ad hoc signature; the build ran without signing.
 	_ = run.run(dir, "/usr/bin/codesign", "--force", "--deep", "--sign", "-", appPath)
 	bundleID, _, _ := readAppMetadata(filepath.Join(appPath, "Info.plist"))
@@ -498,7 +484,6 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, 
 	// Maestro 2.x writes takeScreenshot files to <test-output-dir>/takeScreenshot/; its own
 	// per-step debug screenshots go elsewhere in that folder and are not returned.
 	output := filepath.Join(shots, "maestro-output")
-	warmUpSystemApps(run, dir, sim.UDID)
 	stopFaceID := approveFaceIDWhileRunning(run, dir, sim.UDID)
 	flowErr := runScreenshotFlows(maestro, shots, sim.UDID, output, flows, func() error {
 		return reinstallApp(run, dir, sim.UDID, bundleID, appPath)
@@ -712,17 +697,32 @@ func launchedPID(output []byte, bundleID string) string {
 // cold, and a picker opened by the app could stay blank or on "Loading..." past any sane wait.
 var systemAppsToWarm = []string{"com.apple.DocumentsApp", "com.apple.mobileslideshow"}
 
-// warmUpSystemApps opens each picker-backing system app briefly, then closes it (best effort).
-func warmUpSystemApps(run executor, dir, udid string) {
-	for _, app := range systemAppsToWarm {
-		if err := run.run(dir, "xcrun", "simctl", "launch", udid, app); err != nil {
-			continue
+// prepareScreenshotSimulator readies a booted simulator while the app still compiles: no one-time tips,
+// the marketing status bar, and the system apps opened once. They stay open until the simulator is taken
+// into use, so a Mac that is busy compiling still gives them time to finish.
+func prepareScreenshotSimulator(dir string) func(run executor, udid string) func(executor) {
+	return func(run executor, udid string) func(executor) {
+		// One-time system tips (the QuickPath "slide to type" sheet) would cover the app in a screenshot;
+		// mark them as already shown on this throwaway simulator.
+		for _, key := range simulatorTipsShown {
+			_ = run.run(dir, "xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.Preferences", key, "-bool", "true")
 		}
-		select {
-		case <-run.ctx.Done():
-			return
-		case <-time.After(systemAppWarmUp):
+		overrideStatusBar(run, dir, udid)
+		var opened []string
+		for _, app := range systemAppsToWarm {
+			if err := run.run(dir, "xcrun", "simctl", "launch", udid, app); err != nil {
+				continue
+			}
+			opened = append(opened, app)
+			select {
+			case <-run.ctx.Done():
+			case <-time.After(systemAppWarmUp):
+			}
 		}
-		_ = run.run(dir, "xcrun", "simctl", "terminate", udid, app)
+		return func(run executor) {
+			for _, app := range opened {
+				_ = run.run(dir, "xcrun", "simctl", "terminate", udid, app)
+			}
+		}
 	}
 }
