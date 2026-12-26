@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"howett.net/plist"
 )
 
 // Screenshot capture runs the project's Maestro flow on an iPhone simulator and
@@ -152,8 +154,22 @@ func screenshotMedia(sourceRoot, flow string) ([]string, error) {
 	return files, nil
 }
 
+// usesFaceID reports whether the app may ask for Face ID; iOS requires this text of every app that does.
+func usesFaceID(appPath string) bool {
+	data, err := readBoundedRegularFile(filepath.Join(appPath, "Info.plist"), 4*1024*1024)
+	if err != nil {
+		return true
+	}
+	var info struct {
+		Reason string `plist:"NSFaceIDUsageDescription"`
+	}
+	_, err = plist.Unmarshal(data, &info)
+	return err != nil || info.Reason != ""
+}
+
 // approveFaceIDWhileRunning enrolls Face ID on the simulator and keeps answering any Face ID
-// prompt with a match until stop is called. A match with no prompt on screen does nothing, so
+// prompt with a match until stop is called. Each answer starts several processes, so it is only
+// for apps that use Face ID. A match with no prompt on screen does nothing, so
 // apps that never ask are unaffected. This only drives the simulator; app code is unchanged.
 func approveFaceIDWhileRunning(run executor, dir, udid string) (stop func()) {
 	_ = run.run(dir, "xcrun", "simctl", "spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", "1")
@@ -459,6 +475,7 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, 
 	fmt.Fprintf(run.log, "Capturing screenshots on %s (iOS %s)\n", sim.Name, sim.Runtime)
 	dir := filepath.Dir(appPath)
 	slimSimulator(run, sim.UDID, hasAppExtensions(appPath))
+	quietHost(run, dir)
 	_ = run.run(dir, "xcrun", "simctl", "boot", sim.UDID)
 	if err := run.run(dir, "xcrun", "simctl", "bootstatus", sim.UDID, "-b"); err != nil {
 		return err
@@ -503,7 +520,10 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, 
 	// per-step debug screenshots go elsewhere in that folder and are not returned.
 	output := filepath.Join(shots, "maestro-output")
 	warmUpSystemApps(run, dir, sim.UDID)
-	stopFaceID := approveFaceIDWhileRunning(run, dir, sim.UDID)
+	stopFaceID := func() {}
+	if usesFaceID(appPath) {
+		stopFaceID = approveFaceIDWhileRunning(run, dir, sim.UDID)
+	}
 	flowErr := runScreenshotFlows(maestro, shots, sim.UDID, output, flows, func() error {
 		return reinstallApp(run, dir, sim.UDID, bundleID, appPath)
 	})

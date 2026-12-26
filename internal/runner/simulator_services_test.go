@@ -71,3 +71,24 @@ func TestHasAppExtensions(t *testing.T) {
 		t.Error("the app's widget was missed")
 	}
 }
+
+func TestUsesFaceID(t *testing.T) {
+	app := t.TempDir()
+	write := func(keys string) {
+		body := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>` + keys + `</dict></plist>`
+		if err := os.WriteFile(filepath.Join(app, "Info.plist"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !usesFaceID(app) {
+		t.Error("an unreadable app must keep the Face ID answers")
+	}
+	write("<key>CFBundleIdentifier</key><string>a.b</string>")
+	if usesFaceID(app) {
+		t.Error("an app without the text cannot ask for Face ID")
+	}
+	write("<key>NSFaceIDUsageDescription</key><string>Unlock</string>")
+	if !usesFaceID(app) {
+		t.Error("the Face ID text was missed")
+	}
+}

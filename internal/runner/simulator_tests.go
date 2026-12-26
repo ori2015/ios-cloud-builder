@@ -118,6 +118,7 @@ func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derive
 		keepWidgets = keepWidgets || hasAppExtensions(app)
 	}
 	slimSimulator(run, sim.UDID, keepWidgets)
+	quietHost(run, iosRoot)
 	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
 	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
 	if compiled {

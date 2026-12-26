@@ -42,7 +42,7 @@ var unusedSimulatorServices = []string{
 	// Other devices, device management, advertising and diagnostics
 	"com.apple.rapportd", "com.apple.companiond", "com.apple.tvremoted", "com.apple.sociallayerd", "com.apple.announced",
 	"com.apple.remotemanagementd", "com.apple.RemoteManagementAgent", "com.apple.managedassetsd",
-	"com.apple.ap.promotedcontentd", "com.apple.diagnosticextensionsd", "com.apple.feedbackd", "com.apple.rtcreportingd",
+	"com.apple.ap.promotedcontentd", "com.apple.diagnosticd", "com.apple.diagnosticextensionsd", "com.apple.feedbackd", "com.apple.rtcreportingd",
 	"com.apple.securityuploadd", "com.apple.geoanalyticsd", "com.apple.triald", "com.apple.followupd",
 	"com.apple.purplebuddy.budd", "com.apple.merchantd", "com.apple.businessservicesd", "com.apple.ind",
 	"com.apple.storagedatad", "com.apple.StatusKitAgent", "com.apple.managedconfiguration.passcodenagd",
@@ -69,6 +69,17 @@ func slimSimulator(run executor, udid string, keepWidgets bool) {
 		return
 	}
 	fmt.Fprintf(run.log, "\nThe simulator starts without %d background services no app calls.\n", len(services))
+}
+
+// quietHost stops two services of the throwaway Mac itself: Spotlight indexing everything a run writes, and
+// diagnosticd, which passes on every simulator log line and takes a third of a processor while a simulator
+// runs (https://support.circleci.com/en/articles/15090412). Reading the stored logs works without it.
+func quietHost(run executor, dir string) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return // someone's own Mac
+	}
+	_ = run.run(dir, "sudo", "-n", "mdutil", "-a", "-i", "off")
+	_ = run.run(dir, "sudo", "-n", "launchctl", "unload", "-w", "/System/Library/LaunchDaemons/com.apple.diagnosticd.plist")
 }
 
 // hasAppExtensions reports whether the app brings a widget or another extension of its own. A test build
