@@ -16,6 +16,10 @@ const DefaultMacWait = 12 * time.Hour
 // maxStatusErrors is how many failed status reads in a row are survived.
 const maxStatusErrors = 8
 
+// refusedWithin tells a job GitHub refused from one no machine took. A refusal, such as a branch that may not
+// use a protected environment, fails within seconds; a job without a machine fails after about 15 minutes.
+const refusedWithin = time.Minute
+
 // Variables so tests can poll quickly.
 var (
 	centralPollInterval  = 5 * time.Second
@@ -152,12 +156,21 @@ func stoppedWithoutMac(run *github.WorkflowRun, jobs []github.Job, cancelledHere
 			if !stoppedHere && (jobs[i].RunnerName != "" || len(jobs[i].Steps) > 0) {
 				return false
 			}
+			if !stoppedHere && refused(&jobs[i]) {
+				return false
+			}
 			starved = true
 		default:
 			return false
 		}
 	}
 	return starved
+}
+
+// refused reports whether GitHub failed a job at once instead of waiting for a machine. Asking again gets the
+// same answer.
+func refused(job *github.Job) bool {
+	return !job.StartedAt.IsZero() && !job.CompletedAt.IsZero() && job.CompletedAt.Sub(job.StartedAt) < refusedWithin
 }
 
 // allQueuedWithoutMac reports whether the unfinished jobs all still wait for a machine.

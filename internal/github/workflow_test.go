@@ -380,3 +380,17 @@ func TestRerunFailedJobs(t *testing.T) {
 		t.Fatalf("a refused rerun must be an error, got %v after %d calls", err, calls)
 	}
 }
+
+func TestRunningStepOfALaterJob(t *testing.T) {
+	client, closeServer := workflowTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(JobsResponse{Jobs: []Job{
+			{Name: "build", Steps: []JobStep{{Name: "one", Status: "completed"}}},
+			{Name: "package", Steps: []JobStep{{Name: "two", Status: "completed"}, {Name: "three", Status: "completed"}, {Name: "four", Status: "in_progress"}}},
+		}})
+	})
+	defer closeServer()
+	step, total, err := client.RunningStep(context.Background(), "o", "r", 5)
+	if err != nil || step == nil || step.Name != "four" || total != 3 {
+		t.Fatalf("RunningStep() = %+v, %d, %v", step, total, err)
+	}
+}

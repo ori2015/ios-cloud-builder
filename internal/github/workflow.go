@@ -247,10 +247,11 @@ func (c *Client) RunningStep(ctx context.Context, owner, repo string, runID int6
 		return nil, 0, err
 	}
 
-	for _, job := range jobs {
-		for i := range job.Steps {
-			if job.Steps[i].Status == "in_progress" {
-				return &job.Steps[i], len(job.Steps), nil
+	for i := range jobs {
+		steps := jobs[i].Steps
+		for j := range steps {
+			if steps[j].Status == "in_progress" {
+				return &steps[j], len(steps), nil
 			}
 		}
 	}
