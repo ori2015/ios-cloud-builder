@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -110,7 +111,13 @@ func runSimulatorTests(run executor, iosRoot, workspace, project, scheme, derive
 	compiled := err == nil
 	// xcodebuild only lists iOS simulators once CoreSimulator has them booted/registered on a fresh runner;
 	// boot first (errors ignored: it may already be booted) and wait until it is ready.
-	slimSimulator(run, sim.UDID, true)
+	// Without a compiled app to look at, its widgets stay possible.
+	products, _ := filepath.Glob(filepath.Join(derivedData, "Build", "Products", "*-iphonesimulator", "*.app"))
+	keepWidgets := len(products) == 0
+	for _, app := range products {
+		keepWidgets = keepWidgets || hasAppExtensions(app)
+	}
+	slimSimulator(run, sim.UDID, keepWidgets)
 	_ = run.run(iosRoot, "xcrun", "simctl", "boot", sim.UDID)
 	_ = run.run(iosRoot, "xcrun", "simctl", "bootstatus", sim.UDID, "-b")
 	if compiled {

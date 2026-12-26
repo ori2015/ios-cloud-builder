@@ -458,7 +458,7 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, 
 	}
 	fmt.Fprintf(run.log, "Capturing screenshots on %s (iOS %s)\n", sim.Name, sim.Runtime)
 	dir := filepath.Dir(appPath)
-	slimSimulator(run, sim.UDID, exists(filepath.Join(appPath, "PlugIns")))
+	slimSimulator(run, sim.UDID, hasAppExtensions(appPath))
 	_ = run.run(dir, "xcrun", "simctl", "boot", sim.UDID)
 	if err := run.run(dir, "xcrun", "simctl", "bootstatus", sim.UDID, "-b"); err != nil {
 		return err

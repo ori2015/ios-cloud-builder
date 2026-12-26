@@ -71,6 +71,17 @@ func slimSimulator(run executor, udid string, keepWidgets bool) {
 	fmt.Fprintf(run.log, "\nThe simulator starts without %d background services no app calls.\n", len(services))
 }
 
+// hasAppExtensions reports whether the app brings a widget or another extension of its own. A test build
+// keeps its test bundle in the same folder, which does not count.
+func hasAppExtensions(appPath string) bool {
+	for _, dir := range []string{"PlugIns", "Extensions"} {
+		if found, _ := filepath.Glob(filepath.Join(appPath, dir, "*.appex")); len(found) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func writeDisabledServices(udid string, services []string) error {
 	if !simulatorUDIDPattern.MatchString(udid) {
 		return fmt.Errorf("unexpected simulator identifier")

@@ -55,3 +55,19 @@ func TestSlimSimulatorKeepsWhatAppsCall(t *testing.T) {
 		}
 	}
 }
+
+func TestHasAppExtensions(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "App.app")
+	if err := os.MkdirAll(filepath.Join(app, "PlugIns", "AppTests.xctest"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if hasAppExtensions(app) {
+		t.Error("a test bundle is not an extension")
+	}
+	if err := os.Mkdir(filepath.Join(app, "PlugIns", "Widget.appex"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !hasAppExtensions(app) {
+		t.Error("the app's widget was missed")
+	}
+}
