@@ -105,8 +105,10 @@ type Job struct {
 	// Conclusion is set once the job completed.
 	Conclusion string `json:"conclusion"`
 	// RunnerName is empty while no machine has taken the job.
-	RunnerName string    `json:"runner_name"`
-	Steps      []JobStep `json:"steps"`
+	RunnerName  string    `json:"runner_name"`
+	StartedAt   time.Time `json:"started_at"`
+	CompletedAt time.Time `json:"completed_at"`
+	Steps       []JobStep `json:"steps"`
 }
 
 // JobStep represents a single step within a job

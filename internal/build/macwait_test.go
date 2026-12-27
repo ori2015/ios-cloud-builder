@@ -122,6 +122,28 @@ func TestWaitNeverRepeatsAJobThatRan(t *testing.T) {
 	}
 }
 
+func TestWaitTellsARefusalFromAShortage(t *testing.T) {
+	quickPolls(t)
+	started := time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		took   time.Duration
+		reruns int
+	}{
+		"environment refused the branch": {2 * time.Second, 0},
+		"no machine took the job":        {15 * time.Minute, 1},
+	} {
+		job := starvedJob
+		job.StartedAt, job.CompletedAt = started, started.Add(test.took)
+		f := &fakeRun{attempts: []fakeAttempt{
+			{"completed", "failure", []github.Job{builtJob, job}},
+			{"completed", "success", []github.Job{builtJob}},
+		}}
+		if _, err := waitOn(f, time.Minute, time.Minute); err != nil || f.reruns != test.reruns {
+			t.Errorf("%s: err = %v, reruns = %d, want %d", name, err, f.reruns, test.reruns)
+		}
+	}
+}
+
 func TestWaitLimits(t *testing.T) {
 	quickPolls(t)
 	queued := &fakeRun{attempts: []fakeAttempt{{"queued", "", []github.Job{{Status: "queued"}}}}}

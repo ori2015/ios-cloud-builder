@@ -77,7 +77,7 @@ func (o ProvenanceExpectation) validate() error {
 }
 
 func TrustedPackage(ctx context.Context, options *TrustedPackageOptions, outputRecipient string, privateLog io.Writer) error {
-	return trustedPackageWithPackager(ctx, options, outputRecipient, privateLog, packageIPA)
+	return trustedPackageWithPackager(ctx, options, outputRecipient, privateLog, packageExtractedIPA)
 }
 
 func trustedPackageWithPackager(ctx context.Context, options *TrustedPackageOptions, outputRecipient string, privateLog io.Writer, packager ipaPackager) error {

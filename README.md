@@ -141,7 +141,7 @@ secret `APPLE_SIGNING_AGE_IDENTITY`. These identities must be distinct from one
 another and from every caller's local artifact identity.
 
 The isolated `trusted-package` job has no private checkout and executes no
-project code. It decrypts and validates project output, copies the `.app` into a
+project code. It copies files only, so it runs on Linux and does not wait for a Mac. It decrypts and validates project output, copies the `.app` into a
 fresh temporary root, creates the exact unsigned IPA, hashes plaintext and
 ciphertext, and emits `provenance.json`. GitHub's pinned `actions/attest` action
 then signs both ciphertext and manifest using a short-lived Sigstore certificate

@@ -96,7 +96,7 @@ func TestCentralWorkflowSecurityProperties(t *testing.T) {
 	// workflow from drifting from the repository copy.
 	text := strings.ReplaceAll(string(rootWorkflow), "\r\n", "\n")
 	for _, required := range []string{
-		"workflow_dispatch:", "permissions:\n  contents: read", "runs-on: macos-15",
+		"workflow_dispatch:", "permissions:\n  contents: read", "runs-on: ubuntu-24.04",
 		"path: builder", "path: source", "persist-credentials: false",
 		"Set up trusted Go toolchain", "go-version-file: builder/go.mod", "cache: false",
 		"submodules: false", "lfs: false",

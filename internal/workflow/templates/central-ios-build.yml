@@ -280,7 +280,8 @@ jobs:
   trusted-package:
     if: inputs.operation == 'testflight' || inputs.operation == 'adhoc'
     needs: build
-    runs-on: macos-15
+    # Copies and re-encrypts files only: no Apple tool, so it does not wait for a Mac.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
