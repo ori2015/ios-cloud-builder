@@ -21,8 +21,11 @@ import (
 const (
 	SchemaVersion = 1
 	SecretName    = "PROJECT_REGISTRY"
-	maxProjects   = 1000
-	maxJSONBytes  = 48 * 1024
+	// AdditionsSecretName holds projects registered without rewriting the
+	// write-only SecretName value, for when its local backup is incomplete.
+	AdditionsSecretName = "PROJECT_REGISTRY_ADDITIONS"
+	maxProjects         = 1000
+	maxJSONBytes        = 48 * 1024
 )
 
 var (
@@ -202,6 +205,24 @@ func (r *Registry) Resolve(id string) (Project, error) {
 		return Project{}, errors.New("unknown project ID")
 	}
 	return project, nil
+}
+
+// Select returns the registry document that resolves id. The primary registry
+// wins; the additions registry is used only for an ID the primary lacks. In
+// every other case the primary is returned so errors are reported as before.
+func Select(id, primary, additions string) string {
+	has := func(document string) bool {
+		value, err := Parse([]byte(document))
+		if err != nil {
+			return false
+		}
+		_, ok := value.Projects[id]
+		return ok
+	}
+	if !has(primary) && has(additions) {
+		return additions
+	}
+	return primary
 }
 
 func (r *Registry) Put(id string, project *Project) error {
