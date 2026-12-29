@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MobAI-App/ios-builder/internal/projectdetect"
+	"github.com/MobAI-App/ios-builder/internal/registry"
 	"github.com/MobAI-App/ios-builder/internal/runner"
 )
 
@@ -283,6 +284,10 @@ func resolveProject(args []string) error {
 	if err := os.Unsetenv("PROJECT_REGISTRY"); err != nil {
 		return fmt.Errorf("clear protected project registry environment")
 	}
+	additionsJSON := os.Getenv(registry.AdditionsSecretName)
+	if err := os.Unsetenv(registry.AdditionsSecretName); err != nil {
+		return fmt.Errorf("clear protected project registry environment")
+	}
 	flags.StringVar(&in.BuildID, "build-id", "", "")
 	flags.StringVar(&in.ProjectID, "project-id", "", "")
 	flags.StringVar(&in.ArtifactRecipient, "artifact-recipient", "", "")
@@ -291,6 +296,7 @@ func resolveProject(args []string) error {
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return fmt.Errorf("invalid project resolution arguments")
 	}
+	registryJSON = registry.Select(in.ProjectID, registryJSON, additionsJSON)
 	if err := runner.ResolveProject(&in, registryJSON, githubOutput, os.Stdout); err != nil {
 		return err
 	}

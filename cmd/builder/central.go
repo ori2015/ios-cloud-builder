@@ -57,6 +57,7 @@ func init() {
 	centralSetupCmd.Flags().String("macos-build-script", "", "Native macOS application: script that builds it, relative to the repository root")
 	centralSetupCmd.Flags().String("macos-artifact", "", "Native macOS application: the file its build script produces, relative to the repository root")
 	centralRegisterCmd.Flags().String("registry-file", "", "Mode-0600 local registry backup path")
+	centralRegisterCmd.Flags().Bool("additions", false, "Register in PROJECT_REGISTRY_ADDITIONS and leave PROJECT_REGISTRY untouched")
 	centralRegisterCmd.Flags().String("bundle-id", "", "Application identity this project may be signed as (default: read from the project)")
 	centralDoctorCmd.Flags().StringP("remote", "r", "origin", "Private source git remote")
 	centralDoctorCmd.Flags().Bool("testflight", false, "Also verify apple-production metadata without reading secret values")
@@ -207,9 +208,14 @@ func runCentralRegister(cmd *cobra.Command, _ []string) error {
 	cfg.IOS.AppPath = facts.AppPath
 	cfg.IOS.Path = facts.IOSPath
 	bundleID := facts.BundleID
+	additions, _ := cmd.Flags().GetBool("additions")
+	secretName, backupRepo := registry.SecretName, cfg.Builder.Repo
+	if additions {
+		secretName, backupRepo = registry.AdditionsSecretName, cfg.Builder.Repo+additionsSuffix
+	}
 	registryPath, _ := cmd.Flags().GetString("registry-file")
 	if registryPath == "" {
-		registryPath, err = defaultRegistryPath(cfg.Builder.Owner, cfg.Builder.Repo)
+		registryPath, err = defaultRegistryPath(cfg.Builder.Owner, backupRepo)
 		if err != nil {
 			return err
 		}
@@ -269,13 +275,16 @@ func runCentralRegister(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if err := client.CreateOrUpdateSecret(cmd.Context(), cfg.Builder.Owner, cfg.Builder.Repo, registry.SecretName, ciphertext, publicKey.KeyID); err != nil {
+	if err := client.CreateOrUpdateSecret(cmd.Context(), cfg.Builder.Owner, cfg.Builder.Repo, secretName, ciphertext, publicKey.KeyID); err != nil {
 		return fmt.Errorf("update protected project registry: %w", err)
 	}
 	fmt.Printf("Registered opaque project %s in %s/%s (registry revision %d).\n", cfg.ProjectID, cfg.Builder.Owner, cfg.Builder.Repo, value.Revision)
 	fmt.Printf("Local registry backup: %s (mode 0600; never commit it)\n", registryPath)
 	return nil
 }
+
+// additionsSuffix names the local backup of the additions registry.
+const additionsSuffix = "-additions"
 
 func defaultRegistryPath(owner, repo string) (string, error) {
 	root, err := os.UserConfigDir()
@@ -330,6 +339,13 @@ func runCentralDoctor(cmd *cobra.Command, _ []string) error {
 			registryPath, err := defaultRegistryPath(cfg.Builder.Owner, cfg.Builder.Repo)
 			if err != nil {
 				return err
+			}
+			if path, err := defaultRegistryPath(cfg.Builder.Owner, cfg.Builder.Repo+additionsSuffix); err == nil {
+				if value, err := registry.LoadFile(path); err == nil {
+					if _, ok := value.Projects[cfg.ProjectID]; ok {
+						registryPath = path
+					}
+				}
 			}
 			return checkRegistration(cwd, cfg, registryPath)
 		}},

@@ -151,3 +151,34 @@ func TestSaveFileDoesNotFollowPreplantedPartialSymlink(t *testing.T) {
 		t.Fatalf("partial symlink target changed: %q, %v", contents, err)
 	}
 }
+
+func TestSelectUsesAdditionsOnlyForIDsThePrimaryLacks(t *testing.T) {
+	document := func(id, repo string) string {
+		value := New()
+		project := Project{Owner: "example", Repo: repo, Configuration: "Debug", FrameworkHint: "native",
+			SnapshotNamespace: "0123456789abcdef0123456789abcdef"}
+		if err := value.Put(id, &project); err != nil {
+			t.Fatal(err)
+		}
+		data, err := value.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	first, second := "p_00000000000000000000000000000001", "p_00000000000000000000000000000002"
+	primary, additions := document(first, "one"), document(second, "two")
+
+	for name, test := range map[string]struct{ id, primary, additions, want string }{
+		"primary entry":            {first, primary, additions, primary},
+		"added entry":              {second, primary, additions, additions},
+		"primary wins":             {first, primary, document(first, "other"), primary},
+		"unknown id":               {"p_00000000000000000000000000000003", primary, additions, primary},
+		"no additions secret":      {second, primary, "", primary},
+		"invalid additions secret": {second, primary, "{", primary},
+	} {
+		if got := Select(test.id, test.primary, test.additions); got != test.want {
+			t.Errorf("%s: wrong registry selected", name)
+		}
+	}
+}

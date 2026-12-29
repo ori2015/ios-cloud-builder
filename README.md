@@ -321,6 +321,13 @@ builder security init
 
 Existing upstream `builder.json` files migrate automatically to `backend: repository`. Adding valid `builder` and `security` fields without a backend migrates to central. `builder init --backend central --builder OWNER/REPO` is the interactive alternative and deliberately does not create `.github/workflows` in the private repository.
 
+If the local registry backup is incomplete, `central register` would drop the
+missing projects from `PROJECT_REGISTRY`. Use `builder central register
+--additions` instead: it writes only `PROJECT_REGISTRY_ADDITIONS`, with its own
+local backup, and the builder consults it for project IDs that
+`PROJECT_REGISTRY` does not contain. Keep using `--additions` for those
+projects when re-registering them.
+
 ## Daily use
 
 ```bash
