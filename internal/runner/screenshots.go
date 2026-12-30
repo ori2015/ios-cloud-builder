@@ -22,9 +22,11 @@ import (
 // the Pro Max simulators produce natively (1320x2868), so the preferred device
 // is the newest "Pro Max" model the runner ships.
 const (
-	screenshotFlowDir   = ".maestro"
-	screenshotFlowFile  = "screenshots.yaml"
-	maxScreenshotImages = 160
+	screenshotFlowDir  = ".maestro"
+	screenshotFlowFile = "screenshots.yaml"
+	// screenshotDeviceFile, next to the flow, chooses the simulator family.
+	screenshotDeviceFile = "device"
+	maxScreenshotImages  = 160
 	// extraFlowPattern names further flows beside the main one. They run one after another on the same
 	// build and simulator, each from a fresh install, so one compile and one boot serve several checks.
 	extraFlowPattern   = "screenshots-*.yaml"
@@ -295,8 +297,26 @@ func reinstallApp(run executor, dir, udid, bundleID, appPath string) error {
 	return run.run(dir, "xcrun", "simctl", "install", udid, appPath)
 }
 
+// screenshotDevice reads the optional device file beside the flow: "iphone" (the default) or "ipad".
+func screenshotDevice(flow string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(flow), screenshotDeviceFile))
+	if os.IsNotExist(err) {
+		return "iphone", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the screenshot device file: %w", err)
+	}
+	switch device := strings.ToLower(strings.TrimSpace(string(data))); device {
+	case "iphone", "ipad":
+		return device, nil
+	}
+	return "", fmt.Errorf("%s/%s must say iphone or ipad", screenshotFlowDir, screenshotDeviceFile)
+}
+
 // pickScreenshotSimulator prefers the newest-runtime iPhone "Pro Max", then any iPhone.
-func pickScreenshotSimulator(listJSON []byte) (simulatorChoice, error) {
+// For "ipad" it takes a 13-inch iPad of the newest runtime that has one (App Store Connect's
+// iPad size) and never falls back to an iPhone.
+func pickScreenshotSimulator(listJSON []byte, device string) (simulatorChoice, error) {
 	var parsed struct {
 		Devices map[string][]struct {
 			UDID        string `json:"udid"`
@@ -325,7 +345,7 @@ func pickScreenshotSimulator(listJSON []byte) (simulatorChoice, error) {
 		m := runtimeKeyPattern.FindStringSubmatch(key)
 		var names []simulatorChoice
 		for _, d := range parsed.Devices[key] {
-			if d.IsAvailable && strings.HasPrefix(d.Name, "iPhone") && strings.HasSuffix(d.Name, "Pro Max") && d.UDID != "" {
+			if d.IsAvailable && isPreferredScreenshotDevice(d.Name, device) && d.UDID != "" {
 				names = append(names, simulatorChoice{UDID: d.UDID, Name: d.Name, Runtime: m[1] + "." + m[2]})
 			}
 		}
@@ -335,7 +355,17 @@ func pickScreenshotSimulator(listJSON []byte) (simulatorChoice, error) {
 			return names[len(names)-1], nil
 		}
 	}
+	if device == "ipad" {
+		return simulatorChoice{}, fmt.Errorf("no available 13-inch iPad simulator")
+	}
 	return pickSimulator(listJSON)
+}
+
+func isPreferredScreenshotDevice(name, device string) bool {
+	if device == "ipad" {
+		return strings.HasPrefix(name, "iPad") && (strings.Contains(name, "13-inch") || strings.Contains(name, "12.9-inch"))
+	}
+	return strings.HasPrefix(name, "iPhone") && strings.HasSuffix(name, "Pro Max")
 }
 
 func atoi(s string) int {
@@ -468,7 +498,11 @@ func captureScreenshots(run executor, sourceRoot, appPath, entitlements string, 
 	if err != nil {
 		return fmt.Errorf("list simulators: %w", err)
 	}
-	sim, err := pickScreenshotSimulator(list)
+	device, err := screenshotDevice(flows[0])
+	if err != nil {
+		return err
+	}
+	sim, err := pickScreenshotSimulator(list, device)
 	if err != nil {
 		return err
 	}

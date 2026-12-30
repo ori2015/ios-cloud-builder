@@ -19,7 +19,7 @@ func TestPickScreenshotSimulatorPrefersNewestProMax(t *testing.T) {
 	  {"udid":"C","name":"iPhone 16 Pro Max","isAvailable":true},
 	  {"udid":"D","name":"iPhone 17 Pro Max","isAvailable":true},
 	  {"udid":"E","name":"iPhone 18 Pro Max","isAvailable":false}]}}`)
-	got, err := pickScreenshotSimulator(list)
+	got, err := pickScreenshotSimulator(list, "iphone")
 	if err != nil || got.UDID != "D" || got.Runtime != "26.2" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -27,7 +27,7 @@ func TestPickScreenshotSimulatorPrefersNewestProMax(t *testing.T) {
 
 func TestPickScreenshotSimulatorFallsBackToAnyIPhone(t *testing.T) {
 	list := []byte(`{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-0":[{"udid":"B","name":"iPhone 17","isAvailable":true}]}}`)
-	got, err := pickScreenshotSimulator(list)
+	got, err := pickScreenshotSimulator(list, "iphone")
 	if err != nil || got.UDID != "B" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -364,5 +364,38 @@ func TestCommandsRecordTheirDuration(t *testing.T) {
 	run := executor{ctx: context.Background(), env: os.Environ(), log: &log}
 	if err := run.run(t.TempDir(), "sleep", "0"); err != nil || !strings.Contains(log.String(), "[time] sleep 0 took ") {
 		t.Fatalf("err = %v, log = %q", err, log.String())
+	}
+}
+
+func TestPickScreenshotSimulatorPicksThirteenInchIPad(t *testing.T) {
+	list := []byte(`{"devices":{
+	 "com.apple.CoreSimulator.SimRuntime.iOS-26-2":[
+	  {"udid":"A","name":"iPhone 17 Pro Max","isAvailable":true},
+	  {"udid":"B","name":"iPad Pro 11-inch (M5)","isAvailable":true},
+	  {"udid":"C","name":"iPad Pro 13-inch (M5)","isAvailable":true}]}}`)
+	got, err := pickScreenshotSimulator(list, "ipad")
+	if err != nil || got.UDID != "C" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	phoneOnly := []byte(`{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-0":[{"udid":"A","name":"iPhone 17","isAvailable":true}]}}`)
+	if got, err := pickScreenshotSimulator(phoneOnly, "ipad"); err == nil {
+		t.Fatalf("picked %+v for an iPad run", got)
+	}
+}
+
+func TestScreenshotDeviceFile(t *testing.T) {
+	dir := t.TempDir()
+	flow := filepath.Join(dir, "screenshots.yaml")
+	for content, want := range map[string]string{"": "iphone", "ipad\n": "ipad", "iPhone": "iphone", "watch": ""} {
+		_ = os.Remove(filepath.Join(dir, "device"))
+		if content != "" {
+			if err := os.WriteFile(filepath.Join(dir, "device"), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := screenshotDevice(flow)
+		if got != want || (want == "") != (err != nil) {
+			t.Fatalf("%q: got %q, %v", content, got, err)
+		}
 	}
 }
