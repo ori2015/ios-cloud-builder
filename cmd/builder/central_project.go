@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -131,20 +130,12 @@ func registrationProblems(facts *projectFacts, cfg *config.Config, entry *regist
 // checkRegistration is the local part of `central doctor`: it re-reads the
 // project and compares it with the local registry backup, so a stale
 // registration is found now instead of when a build fails.
-func checkRegistration(root string, cfg *config.Config, registryPath string) error {
+func checkRegistration(root string, cfg *config.Config, entry *registry.Project) error {
 	facts, err := readProjectFacts(root, cfg, "")
 	if err != nil {
 		return err
 	}
-	value, err := registry.LoadFile(registryPath)
-	if err != nil {
-		return fmt.Errorf("cannot read the local registry backup: %w; run `builder central register`", err)
-	}
-	entry, err := value.Resolve(cfg.ProjectID)
-	if err != nil {
-		return errors.New("this project is not in the local registry backup; run `builder central register`")
-	}
-	if problems := registrationProblems(facts, cfg, &entry); len(problems) > 0 {
+	if problems := registrationProblems(facts, cfg, entry); len(problems) > 0 {
 		return fmt.Errorf("%s; run `builder central register` to update it", strings.Join(problems, "; "))
 	}
 	return nil

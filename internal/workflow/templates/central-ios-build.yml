@@ -71,6 +71,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           PROJECT_REGISTRY: ${{ secrets.PROJECT_REGISTRY }}
           PROJECT_REGISTRY_ADDITIONS: ${{ secrets.PROJECT_REGISTRY_ADDITIONS }}
+          PROJECT_REGISTRY_ROWS: ${{ secrets.PROJECT_REGISTRY_ROWS }}
         run: |
           "$RUNNER_TEMP/builder-runner" resolve-project \
             --build-id "$BUILD_ID" \
@@ -677,6 +678,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           PROJECT_REGISTRY: ${{ secrets.PROJECT_REGISTRY }}
           PROJECT_REGISTRY_ADDITIONS: ${{ secrets.PROJECT_REGISTRY_ADDITIONS }}
+          PROJECT_REGISTRY_ROWS: ${{ secrets.PROJECT_REGISTRY_ROWS }}
         run: |
           "$RUNNER_TEMP/builder-runner" resolve-project \
             --build-id "$BUILD_ID" \

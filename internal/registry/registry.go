@@ -24,8 +24,13 @@ const (
 	// AdditionsSecretName holds projects registered without rewriting the
 	// write-only SecretName value, for when its local backup is incomplete.
 	AdditionsSecretName = "PROJECT_REGISTRY_ADDITIONS"
-	maxProjects         = 1000
-	maxJSONBytes        = 48 * 1024
+	// RowsSecretName is built from the private registry repository's one file per
+	// project, never from a local backup, so registering cannot drop a project.
+	RowsSecretName = "PROJECT_REGISTRY_ROWS"
+	// RowsRepo is the default name of that private repository, next to the builder.
+	RowsRepo     = "ios-builder-registry"
+	maxProjects  = 1000
+	maxJSONBytes = 48 * 1024
 )
 
 var (
@@ -207,20 +212,18 @@ func (r *Registry) Resolve(id string) (Project, error) {
 	return project, nil
 }
 
-// Select returns the registry document that resolves id. The primary registry
-// wins; the additions registry is used only for an ID the primary lacks. In
-// every other case the primary is returned so errors are reported as before.
-func Select(id, primary, additions string) string {
-	has := func(document string) bool {
+// Select returns the registry document that resolves id: the rows registry,
+// then the primary, then the additions. When none does, the primary is returned
+// so errors are reported as before.
+func Select(id, rows, primary, additions string) string {
+	for _, document := range []string{rows, primary, additions} {
 		value, err := Parse([]byte(document))
 		if err != nil {
-			return false
+			continue
 		}
-		_, ok := value.Projects[id]
-		return ok
-	}
-	if !has(primary) && has(additions) {
-		return additions
+		if _, ok := value.Projects[id]; ok {
+			return document
+		}
 	}
 	return primary
 }
