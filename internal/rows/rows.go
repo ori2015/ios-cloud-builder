@@ -24,7 +24,7 @@ type API interface {
 	HeadSHA(ctx context.Context, owner, repo, branch string) (string, error)
 	ListDirectory(ctx context.Context, owner, repo, dir, ref string) ([]github.File, error)
 	GetFile(ctx context.Context, owner, repo, path, ref string) (*github.File, error)
-	PutFile(ctx context.Context, owner, repo, branch, path, sha, message string, content []byte) error
+	PutFile(ctx context.Context, owner, repo, branch, path, sha, message string, content []byte) (string, error)
 	GetPublicKey(ctx context.Context, owner, repo string) (*github.PublicKey, error)
 	CreateOrUpdateSecret(ctx context.Context, owner, repo, name, encryptedValue, keyID string) error
 }
@@ -34,7 +34,12 @@ type Store struct {
 	API                       API
 	Owner, Repo               string // private registry repository
 	BuilderOwner, BuilderRepo string
-	branch                    string
+	// Wait is the pause before reading again when GitHub still serves the branch
+	// as it was before this store's own write.
+	Wait   time.Duration
+	branch string
+	// written maps the files this store wrote to their blob SHA.
+	written map[string]string
 }
 
 // open refuses a public repository: rows name private projects.
@@ -111,7 +116,33 @@ func (s *Store) Put(ctx context.Context, id, sha string, project *registry.Proje
 	if err != nil {
 		return err
 	}
-	return s.API.PutFile(ctx, s.Owner, s.Repo, s.branch, name, sha, "Register "+project.Repo, append(data, '\n'))
+	blob, err := s.API.PutFile(ctx, s.Owner, s.Repo, s.branch, name, sha, "Register "+project.Repo, append(data, '\n'))
+	if err != nil {
+		return err
+	}
+	if s.written == nil {
+		s.written = map[string]string{}
+	}
+	s.written[name] = blob
+	return nil
+}
+
+// current reports whether the listing at ref already has this store's writes.
+func (s *Store) current(ctx context.Context, ref string) (bool, error) {
+	if len(s.written) == 0 {
+		return true, nil
+	}
+	files, err := s.API.ListDirectory(ctx, s.Owner, s.Repo, dir, ref)
+	if err != nil {
+		return false, err
+	}
+	found := 0
+	for i := range files {
+		if s.written[files[i].Path] == files[i].SHA {
+			found++
+		}
+	}
+	return found == len(s.written), nil
 }
 
 func (s *Store) read(ctx context.Context, ref string) (map[string]registry.Project, error) {
@@ -161,10 +192,22 @@ func (s *Store) Publish(ctx context.Context) (int, error) {
 	if err := s.open(ctx); err != nil {
 		return 0, err
 	}
-	for range 5 {
+	for range 10 {
 		head, err := s.API.HeadSHA(ctx, s.Owner, s.Repo, s.branch)
 		if err != nil {
 			return 0, err
+		}
+		upToDate, err := s.current(ctx, head)
+		if err != nil {
+			return 0, err
+		}
+		if !upToDate {
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(s.Wait):
+			}
+			continue
 		}
 		projects, err := s.read(ctx, head)
 		if err != nil {

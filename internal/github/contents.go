@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -60,20 +61,27 @@ func (c *Client) GetFile(ctx context.Context, owner, repo, path, ref string) (*F
 }
 
 // PutFile creates (sha empty) or replaces a file. GitHub rejects the write when
-// sha is no longer current, so a concurrent change is never overwritten.
-func (c *Client) PutFile(ctx context.Context, owner, repo, branch, path, sha, message string, content []byte) error {
+// sha is no longer current, so a concurrent change is never overwritten. It
+// returns the written file's new blob SHA.
+func (c *Client) PutFile(ctx context.Context, owner, repo, branch, path, sha, message string, content []byte) (string, error) {
 	body := map[string]string{"message": message, "branch": branch, "content": base64.StdEncoding.EncodeToString(content)}
 	if sha != "" {
 		body["sha"] = sha
 	}
 	resp, err := c.request(ctx, "PUT", fmt.Sprintf("/repos/%s/%s/contents/%s", owner, repo, path), body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return errors.New("write " + path + ": " + resp.Status + " " + string(detail))
+		return "", errors.New("write " + path + ": " + resp.Status + " " + string(detail))
 	}
-	return nil
+	var written struct {
+		Content File `json:"content"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&written); err != nil {
+		return "", fmt.Errorf("decode the write of %s: %w", path, err)
+	}
+	return written.Content.SHA, nil
 }

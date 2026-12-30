@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/MobAI-App/ios-builder/internal/auth"
 	"github.com/MobAI-App/ios-builder/internal/github"
@@ -67,7 +68,7 @@ func init() {
 
 // rowStore resolves the registry repository: --registry-repo, else the default next to the builder.
 func rowStore(cmd *cobra.Command, client *github.Client, builderOwner, builderRepo string) *rows.Store {
-	store := &rows.Store{API: client, Owner: builderOwner, Repo: registry.RowsRepo, BuilderOwner: builderOwner, BuilderRepo: builderRepo}
+	store := &rows.Store{API: client, Owner: builderOwner, Repo: registry.RowsRepo, BuilderOwner: builderOwner, BuilderRepo: builderRepo, Wait: 2 * time.Second}
 	if value, _ := cmd.Flags().GetString("registry-repo"); value != "" {
 		if owner, repo, ok := strings.Cut(value, "/"); ok {
 			store.Owner, store.Repo = owner, repo
