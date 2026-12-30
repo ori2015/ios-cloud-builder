@@ -574,6 +574,7 @@ var iosScreenshotsCmd = &cobra.Command{
 	Long: `Builds the private working-tree snapshot for the iOS Simulator on the central builder,
 boots the newest iPhone Pro Max simulator (6.9", 1320x2868) with a 9:41 status bar, and runs the
 project's Maestro flow at .maestro/screenshots.yaml (next to the app, or at the repository root).
+A file .maestro/device containing "ipad" runs the flow on a 13-inch iPad instead.
 Every takeScreenshot in the flow is returned encrypted and saved as a PNG under <output>/screenshots.
 Nothing is signed. Requires backend=central.`,
 	RunE: runIOSScreenshots,
