@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -98,26 +97,6 @@ func TestReadProjectFactsErrorsAreActionable(t *testing.T) {
 	}
 }
 
-func registerFixture(t *testing.T, entry *registry.Project, cfg *config.Config) string {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the local registry backup requires POSIX mode bits")
-	}
-	value := registry.New()
-	if err := value.Put(cfg.ProjectID, entry); err != nil {
-		t.Fatal(err)
-	}
-	data, err := value.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "registry.json")
-	if err := registry.SaveFile(path, data); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func flutterRepo(t *testing.T) string {
 	root := t.TempDir()
 	writeProjectFile(t, root, "pubspec.yaml", "flutter:\n")
@@ -141,7 +120,7 @@ func baseConfig() *config.Config {
 
 func TestCheckRegistrationAcceptsCurrentEntry(t *testing.T) {
 	root, cfg := flutterRepo(t), baseConfig()
-	if err := checkRegistration(root, cfg, registerFixture(t, baseEntry(), cfg)); err != nil {
+	if err := checkRegistration(root, cfg, baseEntry()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -152,7 +131,7 @@ func TestCheckRegistrationFindsStaleEntry(t *testing.T) {
 	entry.FrameworkHint = "native"
 	entry.IOSPath = "old/ios"
 	entry.BundleID = "example.generic.other"
-	err := checkRegistration(root, cfg, registerFixture(t, entry, cfg))
+	err := checkRegistration(root, cfg, entry)
 	if err == nil {
 		t.Fatal("stale registry accepted")
 	}
@@ -163,22 +142,10 @@ func TestCheckRegistrationFindsStaleEntry(t *testing.T) {
 	}
 }
 
-func TestCheckRegistrationMissingEntryAndBackup(t *testing.T) {
-	root, cfg := flutterRepo(t), baseConfig()
-	other := baseConfig()
-	other.ProjectID = "p_ffffffffffffffffffffffffffffffff"
-	if err := checkRegistration(root, cfg, registerFixture(t, baseEntry(), other)); err == nil || !strings.Contains(err.Error(), "not in the local registry") {
-		t.Fatalf("entry for another project accepted: %v", err)
-	}
-	if err := checkRegistration(root, cfg, filepath.Join(t.TempDir(), "absent.json")); err == nil || !strings.Contains(err.Error(), "builder central register") {
-		t.Fatalf("missing backup not explained: %v", err)
-	}
-}
-
 func TestCheckRegistrationFollowsBuilderJSONScheme(t *testing.T) {
 	root, cfg := flutterRepo(t), baseConfig()
 	cfg.IOS.Scheme = "Runner"
-	if err := checkRegistration(root, cfg, registerFixture(t, baseEntry(), cfg)); err == nil || !strings.Contains(err.Error(), "scheme") {
+	if err := checkRegistration(root, cfg, baseEntry()); err == nil || !strings.Contains(err.Error(), "scheme") {
 		t.Fatalf("scheme drift not found: %v", err)
 	}
 }

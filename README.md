@@ -301,12 +301,23 @@ builder central doctor
 ```
 
 `central register` creates a random 128-bit opaque handle and a separate private
-128-bit snapshot namespace, updates the protected
-`PROJECT_REGISTRY` Actions secret, and keeps a mode-`0600` local registry backup
-so additional private projects can be added without manually editing secret
-JSON. Never commit that backup. GitHub cannot return secret plaintext, so retain
-the backup when managing multiple projects; losing it requires rebuilding and
-re-registering the complete mapping before replacing the secret.
+128-bit snapshot namespace, writes the project's own row
+(`projects/<id>.json`) to the private registry repository, and publishes all rows
+to the builder's `PROJECT_REGISTRY_ROWS` Actions secret. Registering never
+depends on a local backup, so it cannot drop another project. Create the
+registry repository once (it must be private):
+
+```bash
+gh repo create OWNER/ios-builder-registry --private --add-readme
+```
+
+Read and change rows with:
+
+```bash
+builder central list
+builder central set p_... --bundle-id com.example.app   # adds the row when missing
+builder central sync                                    # after editing files on GitHub
+```
 
 Only the public AGE recipient, opaque handle, and private snapshot namespace are
 stored in the private application's `builder.json`. The namespace never appears
@@ -321,12 +332,10 @@ builder security init
 
 Existing upstream `builder.json` files migrate automatically to `backend: repository`. Adding valid `builder` and `security` fields without a backend migrates to central. `builder init --backend central --builder OWNER/REPO` is the interactive alternative and deliberately does not create `.github/workflows` in the private repository.
 
-If the local registry backup is incomplete, `central register` would drop the
-missing projects from `PROJECT_REGISTRY`. Use `builder central register
---additions` instead: it writes only `PROJECT_REGISTRY_ADDITIONS`, with its own
-local backup, and the builder consults it for project IDs that
-`PROJECT_REGISTRY` does not contain. Keep using `--additions` for those
-projects when re-registering them.
+The builder looks a project ID up in `PROJECT_REGISTRY_ROWS` first, then in the
+older `PROJECT_REGISTRY` and `PROJECT_REGISTRY_ADDITIONS` secrets. Projects
+registered there keep building; running `central register` once moves a project
+to its row.
 
 ## Daily use
 

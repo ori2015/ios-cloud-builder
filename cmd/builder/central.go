@@ -56,8 +56,8 @@ func init() {
 	centralSetupCmd.Flags().String("snapshot-namespace", "", "Existing private snapshot namespace (normally generated automatically)")
 	centralSetupCmd.Flags().String("macos-build-script", "", "Native macOS application: script that builds it, relative to the repository root")
 	centralSetupCmd.Flags().String("macos-artifact", "", "Native macOS application: the file its build script produces, relative to the repository root")
-	centralRegisterCmd.Flags().String("registry-file", "", "Mode-0600 local registry backup path")
-	centralRegisterCmd.Flags().Bool("additions", false, "Register in PROJECT_REGISTRY_ADDITIONS and leave PROJECT_REGISTRY untouched")
+	centralRegisterCmd.Flags().String("registry-repo", "", "Private repository holding one row per project (default: ios-builder-registry next to the builder)")
+	centralDoctorCmd.Flags().String("registry-repo", "", "Private repository holding one row per project")
 	centralRegisterCmd.Flags().String("bundle-id", "", "Application identity this project may be signed as (default: read from the project)")
 	centralDoctorCmd.Flags().StringP("remote", "r", "origin", "Private source git remote")
 	centralDoctorCmd.Flags().Bool("testflight", false, "Also verify apple-production metadata without reading secret values")
@@ -208,22 +208,6 @@ func runCentralRegister(cmd *cobra.Command, _ []string) error {
 	cfg.IOS.AppPath = facts.AppPath
 	cfg.IOS.Path = facts.IOSPath
 	bundleID := facts.BundleID
-	additions, _ := cmd.Flags().GetBool("additions")
-	secretName, backupRepo := registry.SecretName, cfg.Builder.Repo
-	if additions {
-		secretName, backupRepo = registry.AdditionsSecretName, cfg.Builder.Repo+additionsSuffix
-	}
-	registryPath, _ := cmd.Flags().GetString("registry-file")
-	if registryPath == "" {
-		registryPath, err = defaultRegistryPath(cfg.Builder.Owner, backupRepo)
-		if err != nil {
-			return err
-		}
-	}
-	value, err := registry.LoadFile(registryPath)
-	if err != nil {
-		return fmt.Errorf("load local registry backup: %w", err)
-	}
 	iosPath := facts.IOSPath
 	if iosPath == "" {
 		iosPath = "."
@@ -252,46 +236,24 @@ func runCentralRegister(cmd *cobra.Command, _ []string) error {
 		SnapshotNamespace: cfg.SnapshotNamespace,
 		MacOSBuildScript:  cfg.MacOS.BuildScript, MacOSArtifact: cfg.MacOS.Artifact,
 	}
-	if err := value.Put(cfg.ProjectID, &project); err != nil {
-		return err
-	}
-	plaintext, err := value.Marshal()
+	store := rowStore(cmd, client, cfg.Builder.Owner, cfg.Builder.Repo)
+	_, sha, _, err := store.Get(cmd.Context(), cfg.ProjectID)
 	if err != nil {
 		return err
-	}
-	// Persist the only recoverable plaintext backup before replacing GitHub's
-	// write-only secret. A failed remote update can then be retried safely.
-	if err := registry.SaveFile(registryPath, plaintext); err != nil {
-		return fmt.Errorf("save local registry backup: %w", err)
 	}
 	if err := config.NewManager().Save(cfg); err != nil {
 		return fmt.Errorf("persist opaque project registration: %w", err)
 	}
-	publicKey, err := client.GetPublicKey(cmd.Context(), cfg.Builder.Owner, cfg.Builder.Repo)
-	if err != nil {
-		return fmt.Errorf("read builder secret encryption key: %w", err)
+	if err := store.Put(cmd.Context(), cfg.ProjectID, sha, &project); err != nil {
+		return err
 	}
-	ciphertext, err := github.EncryptSecret(publicKey.Key, string(plaintext))
+	count, err := store.Publish(cmd.Context())
 	if err != nil {
 		return err
 	}
-	if err := client.CreateOrUpdateSecret(cmd.Context(), cfg.Builder.Owner, cfg.Builder.Repo, secretName, ciphertext, publicKey.KeyID); err != nil {
-		return fmt.Errorf("update protected project registry: %w", err)
-	}
-	fmt.Printf("Registered opaque project %s in %s/%s (registry revision %d).\n", cfg.ProjectID, cfg.Builder.Owner, cfg.Builder.Repo, value.Revision)
-	fmt.Printf("Local registry backup: %s (mode 0600; never commit it)\n", registryPath)
+	fmt.Printf("Registered opaque project %s in %s/%s (%d in the registry).\n", cfg.ProjectID, cfg.Builder.Owner, cfg.Builder.Repo, count)
+	fmt.Printf("Its row: %s/%s projects/%s.json\n", store.Owner, store.Repo, cfg.ProjectID)
 	return nil
-}
-
-// additionsSuffix names the local backup of the additions registry.
-const additionsSuffix = "-additions"
-
-func defaultRegistryPath(owner, repo string) (string, error) {
-	root, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "ios-builder", "registries", owner+"-"+repo+".json"), nil
 }
 
 func printGitHubAppSetup(owner, repo string) {
@@ -336,18 +298,19 @@ func runCentralDoctor(cmd *cobra.Command, _ []string) error {
 			if err != nil {
 				return err
 			}
-			registryPath, err := defaultRegistryPath(cfg.Builder.Owner, cfg.Builder.Repo)
+			token, _, err := auth.GetTokenWithSource()
 			if err != nil {
 				return err
 			}
-			if path, err := defaultRegistryPath(cfg.Builder.Owner, cfg.Builder.Repo+additionsSuffix); err == nil {
-				if value, err := registry.LoadFile(path); err == nil {
-					if _, ok := value.Projects[cfg.ProjectID]; ok {
-						registryPath = path
-					}
-				}
+			store := rowStore(cmd, github.NewClient(token), cfg.Builder.Owner, cfg.Builder.Repo)
+			entry, _, found, err := store.Get(cmd.Context(), cfg.ProjectID)
+			if err != nil {
+				return err
 			}
-			return checkRegistration(cwd, cfg, registryPath)
+			if !found {
+				return errors.New("this project has no row in the registry; run `builder central register`")
+			}
+			return checkRegistration(cwd, cfg, &entry)
 		}},
 		{"local AGE identity", func(context.Context) error {
 			_, err := security.LoadIdentity()
@@ -391,8 +354,8 @@ func runCentralDoctor(cmd *cobra.Command, _ []string) error {
 			_, err := client.GetActionSecret(ctx, cfg.Builder.Owner, cfg.Builder.Repo, "APP_PRIVATE_KEY")
 			return err
 		}},
-		{"PROJECT_REGISTRY secret metadata", func(ctx context.Context) error {
-			_, err := client.GetActionSecret(ctx, cfg.Builder.Owner, cfg.Builder.Repo, registry.SecretName)
+		{"PROJECT_REGISTRY_ROWS secret metadata", func(ctx context.Context) error {
+			_, err := client.GetActionSecret(ctx, cfg.Builder.Owner, cfg.Builder.Repo, registry.RowsSecretName)
 			return err
 		}},
 		{"source git remote", func(ctx context.Context) error {

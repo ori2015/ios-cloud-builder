@@ -1,6 +1,9 @@
 package github
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // Repository represents a GitHub repository
 type Repository struct {
@@ -172,4 +175,10 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return e.Message
+}
+
+// IsNotFound reports whether err is GitHub's 404.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.Status == "404" || apiErr.Message == "Not Found")
 }

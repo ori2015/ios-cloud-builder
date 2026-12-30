@@ -177,8 +177,25 @@ func TestSelectUsesAdditionsOnlyForIDsThePrimaryLacks(t *testing.T) {
 		"no additions secret":      {second, primary, "", primary},
 		"invalid additions secret": {second, primary, "{", primary},
 	} {
-		if got := Select(test.id, test.primary, test.additions); got != test.want {
+		if got := Select(test.id, "", test.primary, test.additions); got != test.want {
 			t.Errorf("%s: wrong registry selected", name)
 		}
+	}
+}
+
+func TestSelectPrefersTheRowsRegistry(t *testing.T) {
+	value := New()
+	id := "p_00000000000000000000000000000001"
+	project := Project{Owner: "example", Repo: "one", Configuration: "Debug", FrameworkHint: "native",
+		SnapshotNamespace: "0123456789abcdef0123456789abcdef"}
+	if err := value.Put(id, &project); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := value.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Select(id, string(rows), "older", ""); got != string(rows) {
+		t.Fatal("the rows registry was not selected")
 	}
 }
