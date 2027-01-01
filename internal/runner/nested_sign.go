@@ -47,6 +47,7 @@ type planSigner struct {
 	// associatedDomains apply to the main application only.
 	associatedDomains []string
 	icloudServices    []string
+	carPlay           []string
 }
 
 // signPlan signs every step inside-out. It selects or creates one profile per
@@ -93,6 +94,12 @@ func (s *planSigner) signPlan(ctx context.Context, plan *signingPlan) error {
 		if step.Kind == kindApp {
 			domains = s.associatedDomains
 			services = s.icloudServices
+			var dropped []string
+			entitlements, dropped = narrowCarPlayEntitlements(entitlements, s.carPlay)
+			if len(dropped) > 0 {
+				_, _ = fmt.Fprintf(s.log, "CarPlay: signing %s; not signed although the profile grants them: %s.\n",
+					strings.Join(s.carPlay, ", "), strings.Join(dropped, ", "))
+			}
 		} else {
 			entitlements = distributionEntitlements(entitlements, s.teamID)
 		}
